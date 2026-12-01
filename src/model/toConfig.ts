@@ -6,7 +6,7 @@
  *      ┌─────┴─────┐  kegel – AT-123 (O2)
  *      │  TO-101   │  verbrandingskamer (TT-120A/B → keuze → TIC)
  *      └──┬─────┬──┘
- *  10" ──►│ meng│◄── 6"   afgas "Organoleptic tower" (XV-130, FT-130, PT-130) / afgas "R-701 dryer" (XV-131, FT-131, PT-131)
+ *  10" ──►│ meng│◄── 6"   afgas "Waste gas 1" (XV-130, FT-130, PT-130) / afgas "Waste gas 2" (XV-131, FT-131, PT-131)
  *         │brand│◄── aardgas (PCV-101, FT-101, PT-101, XV-101A/C(vent)/B, FV-101, PT-102)
  *         └──┬──┘◄── waakvlam: pilotgas (PCV-102, XV-102A/C/B) + pilotlucht (PCV-104) → menger; HEI-ontsteker XMR-111
  *            ▲        vlamdetectie BE-111A/B (2oo2)
@@ -104,12 +104,12 @@ export const DEFAULT_TO: ToConfig = {
   },
   wasteGases: [
     {
-      tag: '130', name: 'Organoleptic tower vent', pSupply: mbargToPa(30), T: cToK(45), xvCv: 4000, xvFailPos: 1,
+      tag: '130', name: 'Waste gas 1', pSupply: mbargToPa(30), T: cToK(45), xvCv: 4000, xvFailPos: 1,
       nozzleDp: 3000, designNm3h: 3000, entry: { zone: 1 },
       composition: { basis: 'mol', components: { N2: 71.2, O2: 18.9, Ar: 0.85, H2O: 9.0, 'n-hexane': 0.03, isobutane: 0.02, C2H4: 0.01, 'methyl mercaptan': 0.002, 'dimethyl sulfide': 0.001 } },
     },
     {
-      tag: '131', name: 'R-701 dryer vent', pSupply: mbargToPa(80), T: cToK(70), xvCv: 1500, xvFailPos: 1,
+      tag: '131', name: 'Waste gas 2', pSupply: mbargToPa(80), T: cToK(70), xvCv: 1500, xvFailPos: 1,
       nozzleDp: 8000, designNm3h: 700, entry: { zone: 1 },
       composition: { basis: 'mol', components: { N2: 97.2, 'n-hexane': 1.2, isobutane: 0.8, C2H4: 0.3, H2O: 0.5, C2H5Cl: 0.01 } },
     },

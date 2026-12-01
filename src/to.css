@@ -1,4 +1,4 @@
-/* TO-101: aanvullingen op dv.css in de stijl van de Europoort DeltaV Live-displays
+/* TO-101: aanvullingen op dv.css in DeltaV Live-stijl
    (dunne grijze leidingen, gestippelde gebiedskaders, blauwgrijze connectoren, gecentreerde titel). */
 #app { --pl: #8b929e; --area: #9aa3b2; --conn: #b9c8db; --conn-line: #3f5674; }
 #app[data-theme="night"] { --pl: #8a93a3; --area: #5f6a7c; --conn: #3a4a60; --conn-line: #9db3d3; }
@@ -39,7 +39,7 @@
 .pid-svg .cs-v { font: 700 13px 'Consolas', monospace; fill: #1f4f9a; }
 .cs-note { position: absolute; font-size: 11px; color: var(--ink-2); background: rgba(255,255,255,.45); border: 1px solid #b9c2d3; padding: 6px 8px; line-height: 1.4; }
 
-/* waardevlakken (blauwe rand = normaal, rode rand = alarm, zoals de Europoort-detailpagina's) */
+/* waardevlakken (blauwe rand = normaal, rode rand = alarm) */
 .vbox { position: absolute; display: flex; justify-content: space-between; align-items: center; height: 30px; padding: 0 8px; background: #f3f5f9; border: 2px solid #2b4fb5; font-size: 12px; }
 .vbox.alm { border-color: #d40000; }
 .vb-l { color: var(--ink-2); font-weight: 600; }
@@ -130,3 +130,28 @@ table.comp td.num { text-align: right; font-family: Consolas, monospace; }
 
 .inst-grp { border-top: 1px solid #cbd5e1; padding: 3px 0; }
 .inst-grp summary { cursor: pointer; font-weight: 700; font-size: 12px; }
+
+/* luchtopsplitsing L1 */
+.as-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.as-l { flex: 1; font-weight: 600; color: var(--ink-2); }
+.as-sw { width: 12px; height: 12px; border: 1px solid #555; }
+.as-sw.tot { background: #fff; }
+.as-sw.c, .sbar-c { background: #6f8fc4; }
+.as-sw.k, .sbar-k { background: #8fd0e0; }
+.sbar { display: flex; height: 16px; background: #fff; border: 1px solid #7a8496; margin-top: 4px; }
+.sbar > div { height: 100%; transition: width .5s; }
+/* afgassamenstelling */
+.wg-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; row-gap: 1px; }
+.wg-row { display: grid; grid-template-columns: 108px 1fr 74px 52px; align-items: center; gap: 6px; font-size: 11.5px; height: 21px; }
+.wg-row.on .wg-n { font-weight: 700; color: #1d2433; }
+.wg-n { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wg-row input[type=range] { width: 100%; height: 14px; margin: 0; }
+.wg-v { font: 11px Consolas, monospace; width: 100%; text-align: right; border: 1px solid #9aa3b2; background: #fff; padding: 1px 3px; }
+.wg-d { font: 11px Consolas, monospace; text-align: right; color: #1c7a3c; }
+.wg-d.bad { color: #c00000; font-weight: 700; }
+.wg-sum { display: flex; gap: 14px; font-size: 12px; margin-bottom: 4px; flex-wrap: wrap; }
+.wg-sum b { font-family: Consolas, monospace; }
+.wg-sum .bad { color: #c00000; }
+.wg-hdr { display: grid; grid-template-columns: 108px 1fr 74px 52px; gap: 6px; font-size: 10.5px; font-weight: 700; color: var(--ink-2); border-bottom: 1px solid #b9c2d3; }
+.wg-top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.wg-top .wg-sum { flex: 1; margin: 0; flex-wrap: nowrap; }

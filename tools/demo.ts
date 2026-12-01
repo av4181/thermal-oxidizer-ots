@@ -69,12 +69,12 @@ tic.lo = 50;
 tSp = pv('TT-120A');
 // opwarmen tot de 'waste entry permissive' (kamer ≥ 800 °C en SP bereikt)
 while (pv('TT-120A') < 820 || tSp < 850) { run(1200, () => control(4)); log(`SP ${tSp.toFixed(0)} | ${status()} | hot face ${kToC(to.walls[3].hotFace).toFixed(0)} °C`); }
-log('afgas R-701 dryer (XV-131) in dienst; TIC-uitgang weer 0–100 % (koellucht toegestaan)');
+log('waste gas 2 (XV-131) in dienst; TIC-uitgang weer 0–100 % (koellucht toegestaan)');
 tic.lo = 0;
 to.waste[1].xv.signal = 1;
 run(600, () => control());
 log(status());
-log('afgas Organoleptic tower (XV-130) in dienst');
+log('waste gas 1 (XV-130) in dienst');
 to.waste[0].xv.signal = 1;
 for (let k = 0; k < 3; k++) {
   run(900, () => control());

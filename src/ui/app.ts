@@ -17,15 +17,7 @@ import { buildPhv } from './trend';
 import { buildTrendGroups } from './trendGroups';
 import { WindowManager } from './wm';
 
-import { molarMass, toMoleFractions } from '../model';
-
-/** instructeur: hexaangehalte van de drogerlucht R-701 */
-function setHexane(app: App, pct: number): void {
-  const line = app.cat.to.waste[1].line;
-  const x = toMoleFractions({ basis: 'mol', components: { N2: 97.2 - (pct - 1.2), 'n-hexane': pct, isobutane: 0.8, C2H4: 0.3, H2O: 0.5, C2H5Cl: 0.01 } });
-  line.x = x;
-  line.mw = molarMass(x);
-}
+import { setLineComponent } from '../model';
 
 export type Role = 'OPERATOR' | 'SUPERVISOR' | 'INSTRUCTOR';
 export type Privilege = 'shelve' | 'areafilter' | 'helpedit' | 'bypass';
@@ -406,9 +398,9 @@ export class App {
       h('div', { class: 'watch-head' }, 'INSTRUCTOR STATION – TO-101'),
       h('div', { class: 'inst-body' },
         h('div', { class: 'watch-head' }, 'Afgassen (verstoringen)'),
-        slider('R-701 dryer: hexaan (mol-%)', 0, 8, 0.2, () => +(100 * (wg(1).line.x.C6H14 ?? 0)).toFixed(1), (v) => setHexane(this, v), ' %'),
-        slider('R-701 dryer: voedingsdruk (mbarg)', 0, 200, 5, () => Math.round((wg(1).line.pSupply - 101325) / 100), (v) => (wg(1).line.pSupply = 101325 + v * 100)),
-        slider('Organoleptic tower: voedingsdruk (mbarg)', 0, 80, 1, () => Math.round((wg(0).line.pSupply - 101325) / 100), (v) => (wg(0).line.pSupply = 101325 + v * 100)),
+        slider('waste gas 2: hexaan (mol-%)', 0, 8, 0.2, () => +(100 * (wg(1).line.x.C6H14 ?? 0)).toFixed(1), (v) => setLineComponent(wg(1).line, 'C6H14', v / 100), ' %'),
+        slider('waste gas 2: voedingsdruk (mbarg)', 0, 200, 5, () => Math.round((wg(1).line.pSupply - 101325) / 100), (v) => (wg(1).line.pSupply = 101325 + v * 100)),
+        slider('waste gas 1: voedingsdruk (mbarg)', 0, 80, 1, () => Math.round((wg(0).line.pSupply - 101325) / 100), (v) => (wg(0).line.pSupply = 101325 + v * 100)),
         chk('HS-100 noodstop ingedrukt', () => w.esd.hs100, (v) => (w.esd.hs100 = v)),
         chk('CTLR-TO1 Primary Network Fail', () => !w.plant.nodes[0].primaryOk, (v) => (w.plant.nodes[0].primaryOk = !v)),
         h('div', { class: 'watch-head' }, 'DCS-signaalfouten (AI)'),

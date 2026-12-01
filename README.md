@@ -36,8 +36,8 @@ Bertrams-AWL (opwarmfasen 500/700 °C, afgasvrijgave "op temperatuur").
 
 | Stap | Omschrijving | Overgang |
 |---|---|---|
-| 000 | MFT – reset vereist | RESET (geen trip-oorzaak meer actief) |
-| 001 | MFT – naspoelen | 5 volumewisselingen |
+| 000 | TRIP – reset vereist | RESET (geen trip-oorzaak meer actief) |
+| 001 | TRIP – naspoelen | 5 volumewisselingen |
 | 010 | gereed (safe-start check) | START + startvoorwaarden |
 | 020 | blower start | B-101 loopt, lucht > FSLL |
 | 030 | spoelpositie lucht (4500 Nm³/h) | ≥ 90 % spoeldebiet (max 4 min) |
@@ -49,7 +49,7 @@ Bertrams-AWL (opwarmfasen 500/700 °C, afgasvrijgave "op temperatuur").
 | 095 | RUN: op temperatuur, afgassen vrijgegeven als TT-121 ≥ 600 °C | STOP |
 | 100–150 | stop: afgassen dicht, afbouwen laagvuur, hoofdgas dicht, naspoelen, afkoelen < 250 °C, blower stop | → 010 |
 
-Trips (MFT): noodstop HS-100, instrumentlucht, blower gestopt, lucht FSLL, PT-101 LL, PT-102 HH, vlamverlies 2oo2
+Trips (trip): noodstop HS-100, instrumentlucht, blower gestopt, lucht FSLL, PT-101 LL, PT-102 HH, vlamverlies 2oo2
 (FFRT 3 s; één scanner = discrepantie-alarm), TT-120A/B HH 2oo2, TT-121 HH, valve proving, geen waakvlam/hoofdvlam na TFI,
 spoeldebiet niet bereikt/verloren, vlam gezien zonder brandstof. Effect: blok- en waakvlamkleppen dicht, ventielen open,
 HEI uit, FV-101 dicht, afgaskleppen dicht, naspoelen als de blower draait; first-out en journaal.
@@ -58,9 +58,9 @@ HEI uit, FV-101 dicht, afgaskleppen dicht, naspoelen als de blower draait; first
 
 | Scenario | Begin | Inhoud |
 |---|---|---|
-| S1 · Koude opstart | koud, MFT vergrendeld | reset, start SEQ-101, spoelen/VPS/ontsteking volgen, opwarmen, afgassen in de juiste volgorde in dienst |
+| S1 · Koude opstart | koud, TRIP vergrendeld | reset, start SEQ-101, spoelen/VPS/ontsteking volgen, opwarmen, afgassen in de juiste volgorde in dienst |
 | S2 · Normale shutdown | warm | afgassen uit dienst, STOP, naspoelen, afkoelen, blower stop (strafpunt: STOP met afgas in dienst) |
-| S3 · Verstoring afgastoevoer | warm | koolwaterstofpiek R-701 (TIC verzadigt, koellucht destabiliseert de vlam) → XV-131 dicht en later weer open; ventilator Organoleptic tower valt uit → XV-130 dicht |
+| S3 · Verstoring afgastoevoer | warm | koolwaterstofpiek waste gas 2 (TIC verzadigt, koellucht destabiliseert de vlam) → XV-131 dicht en later weer open; ventilator waste gas 1 valt uit → XV-130 dicht |
 
 Elk scenario heeft een briefing, een instructeursnotitie, een tijdlijn, verwachte acties met tijdvenster en strafpunten,
 en een nabespreking (zelfde scenario-engine als de HDPE-OTS).
@@ -77,8 +77,8 @@ de schoorsteen; geen ID-fan, geen kamerdruktransmitter.
         ┌────────────┴───────────┐
         │  verbrandingskamer     │ TT-120A/B → HS (keuze) → TIC
         └──┬──────────────────┬──┘
-   10" ───►│   afgasinlaat    │◄─── 6"     Organoleptic tower: XV-130 (F.O.), FT-130, PT-130 (FSL)
-           │                  │            R-701 dryer:        XV-131 (F.O.), FT-131, PT-131 (FSL)
+   10" ───►│   afgasinlaat    │◄─── 6"     Waste gas 1: XV-130 (F.O.), FT-130, PT-130 (FSL)
+           │                  │            Waste gas 2: XV-131 (F.O.), FT-131, PT-131 (FSL)
            │     brander      │◄── aardgas 120 psig: PCV-101, FT-101 (vortex), PT-101 (L/LL),
            └────────┬─────────┘    XV-101A (F.C.) – XV-101C vent (F.O.) – XV-101B (F.C.), FV-101 (F.C., ZSL laagvuur,
                     │              omloop GLV CSC), PT-102 (H/HH)

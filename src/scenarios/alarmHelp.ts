@@ -11,9 +11,9 @@ export interface AlarmHelp {
 export const ALARM_HELP: Record<string, AlarmHelp> = {
   'TT-120A/HI_ALM': {
     description: 'Combustion chamber temperature TO-101 high (> 950 °C).',
-    probableCause: 'Higher hydrocarbon load in the waste gas (R-701 dryer vent) than TIC-120 can absorb: fuel gas is at minimum (FIC-101) and the split range is sending cooling air (TIC-120 output < 50 %).',
-    consequence: 'Refractory and burner overheating; at 1100 °C (2oo2) the BMS trips the oxidizer (MFT). Too much cooling air can also make the flame unstable.',
-    action: 'Check TIC-120 output and FT-110. If fuel is at minimum and air keeps rising, take the hot waste gas out of service (XV-131) and inform the dryer operator. Re-open when the upset is over.',
+    probableCause: 'Higher hydrocarbon load in the waste gas (waste gas 2) than TIC-120 can absorb: fuel gas is at minimum (FIC-101) and the split range is sending cooling air (TIC-120 output < 50 %).',
+    consequence: 'Refractory and burner overheating; at 1100 °C (2oo2) the BMS trips the oxidizer (trip). Too much cooling air can also make the flame unstable.',
+    action: 'Check TIC-120 output and FT-110. If fuel is at minimum and air keeps rising, take the hot waste gas out of service (XV-131) and inform the operator of the waste gas source. Re-open when the upset is over.',
     design: 'Warning priority, trip TT-120A/B HH at 1100 °C (2oo2).',
     responseTime: '5 minutes',
   },
@@ -26,14 +26,14 @@ export const ALARM_HELP: Record<string, AlarmHelp> = {
     responseTime: '5 minutes',
   },
   'FT-130/LO_ALM': {
-    description: 'Waste gas flow from the Organoleptic tower low (FSL).',
-    probableCause: 'Vent fan of the Organoleptic tower stopped or upstream valve closed (PT-130 drops).',
+    description: 'Waste gas flow from waste gas 1 low (FSL).',
+    probableCause: 'Vent fan of the waste gas 1 source stopped or upstream valve closed (PT-130 drops).',
     consequence: 'No waste gas: the stack draft pulls ambient air backwards through the dead waste gas line.',
     action: 'Confirm with the area operator; close XV-130 to isolate the dead line.',
     design: 'Advisory priority, only active when XV-130 is open.',
     responseTime: '15 minutes',
   },
-  'SEQ-101/MFT': {
+  'SEQ-101/TRIP': {
     description: 'Master Fuel Trip of burner BR-101 (TO-101).',
     probableCause: 'See the first-out on the BMS display (flame failure, gas pressure, air flow, temperatures, valve proving, E-stop …).',
     consequence: 'All fuel valves closed, vents open, waste gas valves closed; the blower post-purges the chamber.',

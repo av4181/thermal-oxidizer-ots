@@ -174,7 +174,7 @@ describe('Thermische naverbrander TO-101 – integrale testen', () => {
     expect(to.meas['TT-121'].value).toBeGreaterThan(600);
   }, 120000);
 
-  it('gechloreerd afgas (dichloormethaan in de drogerlucht): chloor als HCl, weinig Cl2', () => {
+  it('gechloreerd afgas (dichloormethaan in het afgas): chloor als HCl, weinig Cl2', () => {
     const cfg: ToConfig = structuredClone(DEFAULT_TO);
     cfg.wasteGases[1].composition = { basis: 'mol', components: { N2: 97.4, 'n-hexane': 1.2, CH2Cl2: 0.4, H2O: 1.0 } };
     const to = new ThermalOxidizer(cfg);

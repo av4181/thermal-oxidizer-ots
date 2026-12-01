@@ -5,7 +5,7 @@ import { aiGem, lineControlValveGem, lineValveGem, motorGem, pidGem, valveGem, t
 import { area, bar, pts, connector, heat, line, panel, sig, text, title, valueBox } from './draw';
 import { TrendChart } from './trend';
 import { AFR, AIR_EXTRA_MAX, AIR_MARGIN, AIR_MIN, NG_MAX, NG_MIN } from '../scenarios/toWorld';
-import { getSpecies } from '../model';
+import { CARRIER_SPECIES, getSpecies, molarMass, setLineComponent, toMoleFractions } from '../model';
 
 const W = 1600, H = 900;
 
@@ -94,7 +94,7 @@ export const overviewDisplay: DisplayDef = {
     svg.append(
       text(cx, 62, 'to atmosphere', 'glabel dim', 'middle'),
       s('rect', { x: cx - 50, y: 790, width: 100, height: 46, class: 'windbox' }), text(cx + 56, 828, 'BR-101', 'glabel b'),
-      text(cx - 140, 345, 'Combustion chamber', 'glabel dim'),
+      text(cx - 80, 345, 'Combustion chamber', 'glabel dim', 'end'),
     );
     // lucht: B-101 → FT-110 → windbox
     svg.append(line([150, 812, cx - 50, 812], 'air', true), text(60, 806, 'Ambient air', 'glabel dim'));
@@ -102,6 +102,29 @@ export const overviewDisplay: DisplayDef = {
     add(aiGem(app, 'FT-110', 330, 822));
     add(pidGem(app, 'FIC-110', 300, 700));
     add(aiGem(app, 'SC-110', 170, 822));
+    // luchtopsplitsing: verbrandingslucht (FY-110: FT-101 × AFR × marge) vs. koellucht (rest, uit TIC-120 split range / AIC-123)
+    const airSplit = (() => {
+      const segC = h('div', { class: 'sbar-c' }), segK = h('div', { class: 'sbar-k' });
+      const vTot = h('span', { class: 'vb-v' }), vC = h('span', { class: 'vb-v' }), vK = h('span', { class: 'vb-v' });
+      const row = (sw: string, lbl: string, v: HTMLElement, tip: string) => h('div', { class: 'as-row', title: tip }, h('span', { class: `as-sw ${sw}` }), h('span', { class: 'as-l' }, lbl), v);
+      const el = panel(40, 70, 400, 0, 'AIR FLOW B-101 (FT-110)',
+        row('tot', 'Total air', vTot, 'Measured air flow FT-110'),
+        row('c', 'Combustion air', vC, `Air for the fuel gas: FT-101 × ${AFR} × ${(1 + AIR_MARGIN).toFixed(1)} (FY-110)`),
+        row('k', 'Cooling air', vK, 'Excess air from the TIC-120 split range (output < 50 %) or AIC-123'),
+        h('div', { class: 'sbar' }, segC, segK));
+      stage.append(el);
+      return () => {
+        const p = app.cat.plant;
+        const tot = Math.max(0, p.ai('FT-110').pv);
+        const comb = Math.min(tot, Math.max(0, p.ai('FT-101').pv) * AFR * (1 + AIR_MARGIN));
+        const cool = tot - comb;
+        const pc = (v: number) => (tot > 1 ? (100 * v) / tot : 0);
+        vTot.textContent = `${fmt(tot, 0)} Nm³/h`;
+        vC.textContent = `${fmt(comb, 0)} Nm³/h  ${fmt(pc(comb), 0)} %`;
+        vK.textContent = `${fmt(cool, 0)} Nm³/h  ${fmt(pc(cool), 0)} %`;
+        segC.style.width = `${(100 * comb) / 8000}%`; segK.style.width = `${(100 * cool) / 8000}%`;
+      };
+    })();
     // brandstof: connector → FV-101 → brander
     svg.append(connector(app, 30, 848, 150, 'FUEL GAS SKID', 'FUEL'), line([180, 860, 650, 860, cx - 20, 860, cx - 20, 836], 'gas', true));
     add(lineControlValveGem(app, 'FIC-101', 560, 860, false, 'FV-101', () => app.cat.plant.pid('FIC-101').out));
@@ -111,7 +134,7 @@ export const overviewDisplay: DisplayDef = {
     const wy = [628, 682];
     to.waste.forEach((w, i) => {
       const t = w.cfg.tag;
-      svg.append(connector(app, 1110, wy[i] - 12, 130, `WASTE GAS ${t}`, 'WASTE'), line([1110, wy[i], cx + 44, wy[i]], 'waste', true));
+      svg.append(connector(app, 1110, wy[i] - 12, 130, w.cfg.name.toUpperCase(), 'WASTE'), line([1110, wy[i], cx + 44, wy[i]], 'waste', true));
       add(lineValveGem(app, `XV-${t}`, 960, wy[i], false));
       add(aiGem(app, `FT-${t}`, 1000, i ? wy[i] + 10 : wy[i] - 48));
     });
@@ -141,7 +164,7 @@ export const overviewDisplay: DisplayDef = {
     kv.forEach((k) => stage.append(k.el));
     stage.prepend(svg);
     stage.append(title(this.title, W));
-    return { el: outer, gems, update: () => { upd(); kv.forEach((k) => k.refresh()); } };
+    return { el: outer, gems, update: () => { upd(); airSplit(); kv.forEach((k) => k.refresh()); } };
   },
 };
 
@@ -284,59 +307,119 @@ export const airDisplay: DisplayDef = {
 };
 
 // ======================================================================================= WASTE GASES
+/** componenten met een schuifregelaar op het afgasdisplay (koolwaterstoffen C1–C10, aromaten, H2/CO, H2S, HCl) */
+export const WASTE_COMPONENTS: string[] = [
+  'CH4', 'C2H6', 'C2H4', 'C2H2', 'C3H8', 'C3H6', 'nC4H10', 'iC4H10', '1-C4H8', 'C4H6', 'nC5H12', 'iC5H12', 'C6H14',
+  'C6H6', 'nC7H16', 'C7H8', 'nC8H18', 'C8H10_X', 'C9H20', 'C10H22', 'H2', 'CO', 'H2S', 'HCl',
+];
+const LOG_LO = -4, LOG_HI = Math.log10(20); // schuif: 1 ppm … 20 mol-% (logaritmisch), helemaal links = 0
+const posToFrac = (p: number): number => (p <= 0 ? 0 : 10 ** (LOG_LO + ((LOG_HI - LOG_LO) * p) / 1000) / 100);
+const fracToPos = (f: number): number => (f <= 1e-6 ? 0 : Math.max(1, Math.round(((Math.log10(100 * f) - LOG_LO) / (LOG_HI - LOG_LO)) * 1000)));
+const fmtFrac = (f: number): string => (f <= 0 ? '0' : f >= 0.001 ? `${fmt(100 * f, f >= 0.1 ? 1 : 2)} %` : `${fmt(1e6 * f, f >= 1e-5 ? 0 : 1)} ppm`);
+/** invoer "0.5", "0.5 %" of "120 ppm" → molfractie */
+function parseFrac(t: string): number | null {
+  const m = t.trim().replace(',', '.').match(/^([0-9.eE+-]+)\s*(ppm|%)?$/i);
+  if (!m) return null;
+  const v = parseFloat(m[1]);
+  if (!Number.isFinite(v) || v < 0) return null;
+  return m[2]?.toLowerCase() === 'ppm' ? v / 1e6 : v / 100;
+}
+const NICE: Record<string, string> = { C8H10_X: 'Xylene', C9H20: 'n-Nonane', C10H22: 'n-Decane', C2H5Cl: 'Chloroethane', C6H14: 'n-Hexane', CH4S: 'Methyl mercaptan', C2H6S: 'Dimethyl sulfide' };
+const spName = (id: string): string => { if (NICE[id]) return NICE[id]; try { const n = getSpecies(id).name; return n.length > 2 && n !== id ? n : id; } catch { return id; } };
+
 export const wasteDisplay: DisplayDef = {
-  id: 'WASTE', nav: 'Waste Gas', title: 'WASTE GAS INLETS – ORGANOLEPTIC TOWER (130) / R-701 DRYER (131)', revisions: [], unit: 'WASTE-GAS', level: 2, parent: 'OVERVIEW',
+  id: 'WASTE', nav: 'Waste Gas', title: 'WASTE GAS INLETS – WASTE GAS 1 / WASTE GAS 2', revisions: [], unit: 'WASTE-GAS', level: 2, parent: 'OVERVIEW',
   build(app) {
     const { outer, stage } = makeStage(W, H);
     const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'pid-svg' });
     const gems: Gem[] = [];
     const add = (g: Gem) => { gems.push(g); stage.append(g.el); };
     const to = app.cat.to, p = app.cat.plant;
-    svg.append(area(20, 50, 1100, 520, 'WASTE GAS LINES'), area(1140, 50, 440, 520, 'TO-101 WASTE GAS INLET'), area(20, 590, 1560, 300, 'COMPOSITION / DESTRUCTION'));
-    svg.append(s('rect', { x: 1300, y: 80, width: 140, height: 460, class: 'to-sec' }), text(1370, 560, 'TO-101', 'glabel b', 'middle'));
-    const chamberRect = svg.lastChild?.previousSibling as SVGElement;
-    const rows: { refresh(): void }[] = [];
+    svg.append(area(20, 40, 1180, 290, 'WASTE GAS LINES'), area(1210, 40, 370, 290, 'TO-101'), area(20, 340, 1560, 550, 'WASTE GAS COMPOSITION (mol-%, balance = carrier gas) / DESTRUCTION EFFICIENCY'));
+    const chamberRect = s('rect', { x: 1400, y: 70, width: 120, height: 230, class: 'to-sec' });
+    svg.append(chamberRect, text(1460, 318, 'TO-101 waste gas inlet', 'glabel b', 'middle'));
+    const rows: (() => void)[] = [];
     to.waste.forEach((w, i) => {
-      const y = 180 + i * 220, t = w.cfg.tag;
-      svg.append(connector(app, 40, y - 12, 220, w.cfg.name.toUpperCase()), line([260, y, 1300, y], 'waste', true));
-      add(aiGem(app, `PT-${t}`, 320, y - 80));
-      add(aiGem(app, `FT-${t}`, 520, y - 80));
-      add(valveGem(app, `XV-${t}`, 780, y - 60));
-      svg.append(sig([379, y - 45, 379, y]), sig([579, y - 45, 579, y]));
-      // permissieven van de afgasklep
+      const y = 130 + i * 120, t = w.cfg.tag;
+      svg.append(connector(app, 40, y - 12, 160, w.cfg.name.toUpperCase()), line([200, y, 1400, y], 'waste', true));
+      add(aiGem(app, `PT-${t}`, 250, y - 70));
+      add(aiGem(app, `FT-${t}`, 430, y - 70));
+      add(lineValveGem(app, `XV-${t}`, 680, y, false));
+      svg.append(sig([309, y - 35, 309, y]), sig([489, y - 35, 489, y]));
       const d = p.dc(`XV-${t}`);
       const perm = h('div', { class: 'dvp-line' }), bms = h('div', { class: 'dvp-line' });
-      stage.append(panel(920, y - 80, 220, 0, `XV-${t} PERMISSIVES`, perm, bms));
-      rows.push({ refresh: () => {
-        const c = d.conditions;
-        const pm = c.find((x) => x.id === 'PERM'), bm = c.find((x) => x.id === 'BMS');
+      stage.append(panel(820, y - 52, 360, 0, `XV-${t} PERMISSIVES`, perm, bms));
+      rows.push(() => {
+        const pm = d.conditions.find((x) => x.id === 'PERM'), bm = d.conditions.find((x) => x.id === 'BMS');
         perm.textContent = `${pm?.blocking() ? '✕' : '✓'} TO-101 at temperature (TT-121 ≥ ${app.cat.seq.cfg.wastePermissive} °C)`;
-        bms.textContent = `${bm?.blocking() ? '✕' : '✓'} BMS in RUN, no MFT`;
+        bms.textContent = `${bm?.blocking() ? '✕' : '✓'} BMS in RUN, no burner trip`;
         perm.className = 'dvp-line ' + (pm?.blocking() ? 'bad' : 'ok'); bms.className = 'dvp-line ' + (bm?.blocking() ? 'bad' : 'ok');
-      } });
-      // samenstellingstabel
-      const tb = h('tbody');
-      const tbl = h('table', { class: 'comp' }, h('thead', null, h('tr', null, h('th', null, 'Component'), h('th', null, 'mol-%'), h('th', null, 'DRE %'))), tb);
-      stage.append(panel(40 + i * 520, 620, 500, 260, `${w.cfg.name} (${t}) – composition`, tbl));
-      rows.push({ refresh: () => {
-        tb.replaceChildren(...Object.entries(w.line.x).sort((a, b) => b[1] - a[1]).map(([id, x]) => {
-          const inert = ['N2', 'O2', 'Ar', 'H2O', 'CO2'].includes(id);
-          const dre = inert ? NaN : to.dre(id);
-          let nm = id; try { nm = getSpecies(id).name; } catch { /* id */ }
-          return h('tr', null, h('td', null, nm), h('td', { class: 'num' }, x >= 0.01 ? fmt(100 * x, 2) : fmt(1e6 * x, 0) + ' ppm'), h('td', { class: 'num' + (dre < 0.99 ? ' bad' : '') }, Number.isFinite(dre) ? fmt(100 * dre, 3) : ''));
-        }));
-      } });
+      });
+
+      // ---- samenstelling met schuifregelaars
+      const line_ = w.line;
+      const extra = Object.keys(line_.x).filter((k) => !CARRIER_SPECIES.includes(k) && !WASTE_COMPONENTS.includes(k));
+      const ids = [...WASTE_COMPONENTS, ...extra];
+      const sum = h('div', { class: 'wg-sum' });
+      const half = Math.ceil(ids.length / 2);
+      const hdr = () => h('div', { class: 'wg-hdr' }, h('span', null, 'Component'), h('span', null, '1 ppm … 20 %'), h('span', null, 'mol-%'), h('span', null, 'DRE %'));
+      const col1 = h('div', null, hdr()), col2 = h('div', null, hdr());
+      ids.forEach((id, k) => {
+        const rng = h('input', { type: 'range', min: 0, max: 1000, step: 1 }) as HTMLInputElement;
+        const val = h('input', { class: 'wg-v', type: 'text', title: 'mol-% (or e.g. "250 ppm"), Enter to apply' }) as HTMLInputElement;
+        const dre = h('span', { class: 'wg-d' });
+        const r = h('div', { class: 'wg-row', title: `${spName(id)} (${id})` }, h('span', { class: 'wg-n' }, spName(id)), rng, val, dre);
+        const apply = (f: number) => {
+          const set = setLineComponent(line_, id, f);
+          app.logInstructor(`${w.cfg.name}: ${id}`, fmtFrac(set));
+        };
+        rng.addEventListener('input', () => { const f = setLineComponent(line_, id, posToFrac(+rng.value)); val.value = fmtFrac(f); });
+        rng.addEventListener('change', () => app.logInstructor(`${w.cfg.name}: ${id}`, fmtFrac(line_.x[id] ?? 0)));
+        val.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const f = parseFrac(val.value); if (f !== null) apply(f); val.blur(); } });
+        (k < half ? col1 : col2).append(r);
+        rows.push(() => {
+          const f = line_.x[id] ?? 0;
+          r.classList.toggle('on', f > 0);
+          if (document.activeElement !== rng) rng.value = String(fracToPos(f));
+          if (document.activeElement !== val) val.value = fmtFrac(f);
+          const de = f > 0 && p.ai(`FT-${t}`).pv > 1 ? to.dre(id) : NaN;
+          dre.textContent = Number.isFinite(de) ? fmt(100 * de, de > 0.9999 ? 2 : 3) : '';
+          dre.classList.toggle('bad', de < 0.99);
+        });
+      });
+      const reset = h('button', { class: 'dvbtn', style: 'padding:2px 8px', title: 'Back to the design composition', onclick: () => {
+        line_.x = toMoleFractions(w.cfg.composition); line_.mw = molarMass(line_.x);
+        app.logInstructor(`${w.cfg.name}: composition`, 'design');
+      } }, 'Design composition');
+      stage.append(panel(30 + i * 780, 370, 760, 510, `${w.cfg.name.toUpperCase()} (${t})`, h('div', { class: 'wg-top' }, sum, reset), h('div', { class: 'wg-grid' }, col1, col2)));
+      rows.push(() => {
+        const x = line_.x;
+        let lel = 0, lhv = 0, o2 = x.O2 ?? 0;
+        for (const [id, f] of Object.entries(x)) {
+          if (CARRIER_SPECIES.includes(id)) continue;
+          try { const sp = getSpecies(id); if (sp.lfl) lel += f / sp.lfl; lhv += f * (sp.lhv ?? 0); } catch { /* onbekend */ }
+        }
+        const carrier = CARRIER_SPECIES.reduce((a, k) => a + (x[k] ?? 0), 0);
+        sum.replaceChildren(
+          h('span', null, 'Carrier ', h('b', null, `${fmt(100 * carrier, 1)} %`), ` (O2 ${fmt(100 * o2, 1)} %)`),
+          // brandbaar enkel met voldoende zuurstof (LOC ≈ 10 % O2); een inerte drager (N2) is niet ontvlambaar
+          h('span', { class: lel > 0.25 && o2 > 0.1 ? 'bad' : '', title: 'Le Chatelier: Σ xi / LFLi. Only flammable with enough oxygen in the carrier (O2 > ~10 %).' },
+            'Fuel content ', h('b', null, `${fmt(100 * lel, 1)} % LEL`), o2 > 0.1 ? '' : ' (inert)'),
+          h('span', null, 'LHV ', h('b', null, `${fmt(lhv / 22.414 / 1000, 2)} MJ/Nm³`)),
+        );
+      });
     });
     const kv = [
-      valueBox(1150, 620, 400, 'Chamber temperature (TY-120)', () => `${fmt(p.ai('TY-120').pv, 0)} °C`),
-      valueBox(1150, 660, 400, 'Stack temperature (TT-121)', () => `${fmt(p.ai('TT-121').pv, 0)} °C`),
-      valueBox(1150, 700, 400, 'Residence time', () => (to.residenceTime < 60 ? `${fmt(to.residenceTime, 2)} s` : '---')),
-      valueBox(1150, 740, 400, 'Waste release (SEQ-101)', () => (app.cat.io.out.wasteRelease ? 'RELEASED' : 'NOT RELEASED')),
+      valueBox(1225, 70, 160, 'TY-120', () => `${fmt(p.ai('TY-120').pv, 0)} °C`),
+      valueBox(1225, 110, 160, 'TT-121', () => `${fmt(p.ai('TT-121').pv, 0)} °C`),
+      valueBox(1225, 150, 160, 'Res. time', () => (to.residenceTime < 60 ? `${fmt(to.residenceTime, 2)} s` : '---')),
+      valueBox(1225, 190, 160, 'Release', () => (app.cat.io.out.wasteRelease ? 'YES' : 'NO')),
+      valueBox(1225, 230, 160, 'Fuel gas', () => `${fmt(p.ai('FT-101').pv, 0)} Nm³/h`),
     ];
     kv.forEach((k) => stage.append(k.el));
     stage.prepend(svg);
     stage.append(title(this.title, W));
-    return { el: outer, gems, update: () => { rows.forEach((r) => r.refresh()); kv.forEach((k) => k.refresh()); chamberRect?.setAttribute('style', `fill:${heat(p.ai('TY-120').pv)}`); } };
+    return { el: outer, gems, update: () => { rows.forEach((r) => r()); kv.forEach((k) => k.refresh()); chamberRect.setAttribute('style', `fill:${heat(p.ai('TY-120').pv)}`); } };
   },
 };
 

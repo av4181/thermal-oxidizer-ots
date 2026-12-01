@@ -2,7 +2,7 @@ import type { App } from './app';
 import { fmt, h, s } from './dom';
 
 /**
- * Tekenkit in de stijl van de Europoort DeltaV Live-displays: dunne grijze leidingen, gestippelde gebiedskaders met
+ * Tekenkit in DeltaV Live-stijl: dunne grijze leidingen, gestippelde gebiedskaders met
  * label linksboven, blauwgrijze connectorvlakken (navigatie naar een ander display), gecentreerde vetgedrukte titel.
  */
 export const pts = (p: number[]): string => p.reduce((a, v, i) => a + (i % 2 ? `,${v}` : `${i ? ' ' : ''}${v}`), '');

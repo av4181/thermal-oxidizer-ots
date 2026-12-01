@@ -38,6 +38,29 @@ const nm3h = (kmols: number): number => kmols * NM3_PER_KMOL * 3600;
 const PSI = 6894.757;
 
 /** gasleiding met klep(pen) in serie en een nozzle (kwadratische weerstand) naar de kamer */
+/** dragercomponenten van een afgas: worden herschaald als een vervuilende component wijzigt */
+export const CARRIER_SPECIES = ['N2', 'O2', 'Ar', 'H2O', 'CO2'];
+
+/**
+ * Zet de molfractie van één component in een afgasleiding; de drager (N2/O2/Ar/H2O/CO2) vult proportioneel aan tot 1.
+ * Geeft de werkelijk gezette fractie terug (begrensd zodat er minstens 1 % drager overblijft).
+ */
+export function setLineComponent(line: { x: Comp; mw: number }, id: string, frac: number): number {
+  const x = line.x;
+  let others = 0, carrier = 0;
+  for (const [k, v] of Object.entries(x)) {
+    if (CARRIER_SPECIES.includes(k)) carrier += v;
+    else if (k !== id) others += v;
+  }
+  const f = Math.max(0, Math.min(frac, 0.99 - others));
+  const target = 1 - others - f;
+  if (carrier > 0) for (const k of CARRIER_SPECIES) { if (x[k]) x[k] = (x[k] * target) / carrier; }
+  else x.N2 = target;
+  if (f > 0) x[id] = f; else delete x[id];
+  line.mw = molarMass(x);
+  return f;
+}
+
 class GasLine {
   flow = 0; // kmol/s
   /** druk tussen klep(pen) en nozzle bij de laatste berekening [Pa abs] */

@@ -164,7 +164,7 @@ export function buildWorld(state: 'cold' | 'hot' = 'cold', cfg: ToConfig = DEFAU
     const d = dc(`XV-${w.cfg.tag}`, `${w.cfg.name} isolation`, U.WG, 'VALVE', { ...VALVE_CFG, transitTime: 4 }, 0, false);
     d.conditions.push(
       { id: 'PERM', text: 'Waste entry permissive (TO-101 at temperature, TT-121)', blocking: () => d.sp === 0 && !io.out.wasteRelease, bypassed: false },
-      { id: 'BMS', text: 'BMS: burner not in run / MFT', blocking: () => io.out.wasteClose || seq.tripped, bypassed: false },
+      { id: 'BMS', text: 'BMS: burner not in run / TRIP', blocking: () => io.out.wasteClose || seq.tripped, bypassed: false },
     );
     return { d, w };
   });

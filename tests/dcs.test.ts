@@ -29,7 +29,7 @@ describe('SEQ-101 brandersturing / BMS', () => {
     expect(w.to.pilotXv.closed && w.to.pilotXvB.closed && w.to.pilotVent.open).toBe(true);
   }, 120000);
 
-  it('lekkende blokklep XV-101A → valve proving mislukt → MFT met first-out', () => {
+  it('lekkende blokklep XV-101A → valve proving mislukt → TRIP met first-out', () => {
     const w = buildWorld('cold', DEFAULT_TO, FAST);
     w.to.ngXvA.setMalfunction('leak', 0.002);
     run(w, 10);
@@ -37,14 +37,14 @@ describe('SEQ-101 brandersturing / BMS', () => {
     run(w, 240);
     expect(w.seq.tripped).toBe(true);
     expect(w.seq.firstOut).toMatch(/Valve proving/);
-    expect(w.plant.alarms.alarms.get('SEQ-101/MFT')?.active).toBe(true);
+    expect(w.plant.alarms.alarms.get('SEQ-101/TRIP')?.active).toBe(true);
     // reset is mogelijk (oorzaak is geen permanente trip-conditie) en brengt de sequentie terug naar 010
     run(w, 300);
     expect(w.seq.reset().ok).toBe(true);
     expect(w.seq.step).toBe(10);
   }, 60000);
 
-  it('ontsteker defect → geen waakvlam na TFI → MFT, gas dicht', () => {
+  it('ontsteker defect → geen waakvlam na TFI → TRIP, gas dicht', () => {
     const w = buildWorld('cold', DEFAULT_TO, FAST);
     w.to.burner.setMalfunction('igniterFail', 1);
     run(w, 10);
@@ -54,7 +54,7 @@ describe('SEQ-101 brandersturing / BMS', () => {
     expect(w.to.pilotXv.closed && w.to.ngXvA.closed).toBe(true);
   }, 60000);
 
-  it('in bedrijf: één scanner weg = discrepantie-alarm (geen trip), beide weg = MFT (2oo2)', () => {
+  it('in bedrijf: één scanner weg = discrepantie-alarm (geen trip), beide weg = TRIP (2oo2)', () => {
     const w = buildWorld('hot');
     expect(w.seq.step).toBe(95);
     w.to.burner.setMalfunction('scannerAFail', 1);
@@ -65,10 +65,10 @@ describe('SEQ-101 brandersturing / BMS', () => {
     run(w, 10);
     expect(w.seq.tripped).toBe(true);
     expect(w.seq.firstOut).toMatch(/Vlamverlies/);
-    expect(w.to.waste.every((x) => x.xv.closed)).toBe(true); // afgassen dicht na MFT
+    expect(w.to.waste.every((x) => x.xv.closed)).toBe(true); // afgassen dicht na TRIP
   }, 60000);
 
-  it('noodstop HS-100 → MFT; reset pas mogelijk als de noodstop gelost is', () => {
+  it('noodstop HS-100 → TRIP; reset pas mogelijk als de noodstop gelost is', () => {
     const w = buildWorld('hot');
     w.esd.hs100 = true;
     run(w, 5);
@@ -87,8 +87,8 @@ describe('SEQ-101 brandersturing / BMS', () => {
     expect(pv('AT-124-H2O')).toBeGreaterThan(8);
     expect(pv('AT-124-O2')).toBeGreaterThan(5);
     expect(pv('AT-124-NO')).toBeGreaterThan(pv('AT-124-NO2'));
-    expect(pv('AT-124-SO2')).toBeGreaterThan(10); // mercaptanen in de Organoleptic tower-lucht
-    expect(pv('AT-124-HCL')).toBeGreaterThan(5); // ethylchloride in de drogerlucht
+    expect(pv('AT-124-SO2')).toBeGreaterThan(10); // mercaptanen in waste gas 1
+    expect(pv('AT-124-HCL')).toBeGreaterThan(5); // ethylchloride in waste gas 2
     const h2o = pv('AT-124-H2O') / 100;
     const o2d = pv('AT-124-O2') / (1 - h2o);
     expect(pv('AY-124-SO2')).toBeCloseTo((pv('AT-124-SO2') / (1 - h2o)) * (9.9 / (20.9 - o2d)), 0);
@@ -101,7 +101,7 @@ describe("scenario's met modeloperator", () => {
     while (!e.finished) { if (auto) AUTOPILOTS[id](e); e.t.plant.tick(0.5); }
     return e;
   };
-  it('S3 verstoring afgastoevoer: goede operator ≥ 90 %, zonder ingreep MFT', () => {
+  it('S3 verstoring afgastoevoer: goede operator ≥ 90 %, zonder ingreep TRIP', () => {
     expect(play('S3-WASTE-UPSET', true).percent).toBeGreaterThanOrEqual(90);
     const idle = play('S3-WASTE-UPSET', false);
     expect(idle.penaltyHits.has('mft')).toBe(true);

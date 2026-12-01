@@ -30,7 +30,7 @@ export const TREND_GROUPS: TrendGroup[] = [
   },
   {
     id: 'WG', title: 'Afgassen', span: 3600,
-    note: 'Afgasdebieten en -drukken naast de kamertemperatuur: een koolwaterstofpiek uit R-701 doet de temperatuur stijgen en de TIC-uitgang dalen.',
+    note: 'Afgasdebieten en -drukken naast de kamertemperatuur: een koolwaterstofpiek in waste gas 2 doet de temperatuur stijgen en de TIC-uitgang dalen.',
     pens: [ai('FT-130', 'FT-130', 0, 5000), ai('FT-131', 'FT-131', 0, 1500), ai('PT-131', 'PT-131', 0, 300), pv('TIC-120', 'T kamer', 0, 1200), { tag: 'TIC-120', kind: 'OUT', label: 'TIC OUT %', lo: 0, hi: 100 }],
   },
   {

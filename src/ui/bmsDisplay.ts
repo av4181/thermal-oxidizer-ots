@@ -7,15 +7,15 @@ import { STEP_NAMES } from '../dcs/burnerSequence';
 
 const W = 1600, H = 900;
 
-/** startketen (kolom 1), stopketen en MFT-pad (kolom 2) */
+/** startketen (kolom 1), stopketen en TRIP-pad (kolom 2) */
 const START_CHAIN = [10, 20, 30, 40, 50, 60, 65, 70, 75, 80, 85, 90, 95];
 const STOP_CHAIN = [100, 110, 120, 130, 140, 150];
-const MFT_CHAIN = [1, 0];
+const TRIP_CHAIN = [1, 0];
 
 /** korte omschrijving van wat de sequentie in elke stap doet (tooltip + infopaneel) */
 const STEP_INFO: Record<number, string> = {
-  0: 'MFT. Alle brandstofkleppen dicht, ventielen open. Blower gestopt. Oorzaak wegnemen en RESET geven.',
-  1: 'MFT met draaiende blower: naspoelen van de kamer (5 volumewisselingen) voor een herstart.',
+  0: 'TRIP. Alle brandstofkleppen dicht, ventielen open. Blower gestopt. Oorzaak wegnemen en RESET geven.',
+  1: 'TRIP met draaiende blower: naspoelen van de kamer (5 volumewisselingen) voor een herstart.',
   10: 'Safe-start check: alle startvoorwaarden moeten groen zijn. START geeft de sequentie vrij.',
   20: 'Blower B-101 starten (VFD), wachten op terugmelding en luchtdebiet.',
   30: 'Lucht naar spoelpositie (FIC-110 SP = spoeldebiet).',
@@ -52,7 +52,7 @@ export const bmsDisplay: DisplayDef = {
       area(880, 40, 300, 300, 'PRE-PURGE'),
       area(495, 355, 685, 535, 'BURNER BR-101 – DOUBLE BLOCK & BLEED'),
       area(1195, 40, 385, 300, 'START PERMISSIVES (SAFE START)'),
-      area(1195, 355, 385, 330, 'TRIP CAUSES (MFT) – FIRST-OUT'),
+      area(1195, 355, 385, 330, 'TRIP CAUSES (trip) – FIRST-OUT'),
       area(1195, 700, 385, 190, 'VALVE PROVING XV-101A/B'),
     );
 
@@ -86,10 +86,10 @@ export const bmsDisplay: DisplayDef = {
       text(x1 + bw + 18, y95 - 6, 'STOP', 'chain-l'),
       line([x2 + bw / 2, y0 + 5 * dy + bh, x2 + bw / 2, y0 + 5 * dy + bh + 14, x1 + bw + 6, y0 + 5 * dy + bh + 14, x1 + bw + 6, y0 + bh / 2 + 6, x1 + bw, y0 + bh / 2 + 6], 'chain', true),
     );
-    // MFT-pad
+    // TRIP-pad
     const ym = y0 + 7 * dy + 20;
-    svg.append(text(x2, ym - 10, 'MFT (from any step)', 'chain-l mft'));
-    MFT_CHAIN.forEach((n, i) => {
+    svg.append(text(x2, ym - 10, 'TRIP (from any step)', 'chain-l mft'));
+    TRIP_CHAIN.forEach((n, i) => {
       stepBox(n, x2, ym + i * dy);
       if (i) svg.append(line([x2 + bw / 2, ym + bh, x2 + bw / 2, ym + dy], 'chain mft', true));
     });
@@ -113,8 +113,8 @@ export const bmsDisplay: DisplayDef = {
       h('div', { class: 'bms-row' }, h('div', { class: 'bms-btns' },
         cmd('START', 'start', () => res(seq.start()), 'Start the burner sequence (only from 010, all permissives OK)'),
         cmd('STOP', 'stop', () => res(seq.stop()), 'Normal shutdown: waste gas off, low fire, gas off, post-purge, cool down'),
-        cmd('RESET', 'reset', () => res(seq.reset()), 'Reset after MFT (cause must be cleared)'),
-        cmd('MFT', 'mft', () => { if (window.confirm('Manual Master Fuel Trip of BR-101?')) { seq.trip('Handmatige MFT (operator)'); } }, 'Manual master fuel trip'),
+        cmd('RESET', 'reset', () => res(seq.reset()), 'Reset after TRIP (cause must be cleared)'),
+        cmd('TRIP', 'mft', () => { if (window.confirm('Manual burner trip of BR-101?')) { seq.trip('Handmatige brandertrip (operator)'); } }, 'Manual burner trip'),
       ), estop)));
 
     // ---------------------------------------------------------------- voorspoelen
@@ -171,7 +171,7 @@ export const bmsDisplay: DisplayDef = {
     stage.prepend(svg);
     stage.append(title(this.title, W));
 
-    const chainOf = (n: number): number[] => (START_CHAIN.includes(n) ? START_CHAIN : STOP_CHAIN.includes(n) ? STOP_CHAIN : MFT_CHAIN);
+    const chainOf = (n: number): number[] => (START_CHAIN.includes(n) ? START_CHAIN : STOP_CHAIN.includes(n) ? STOP_CHAIN : TRIP_CHAIN);
     return {
       el: outer, gems,
       update: () => {
@@ -209,7 +209,7 @@ export const bmsDisplay: DisplayDef = {
           const isFo = seq.tripped && seq.firstOut === x.text;
           trips[i]?.set(isFo ? 'fo' : x.active ? 'bad' : 'ok', isFo ? 'FIRST-OUT' : '');
         });
-        foTxt.textContent = seq.tripped ? `First-out: ${seq.firstOut ?? ''}` : 'No MFT';
+        foTxt.textContent = seq.tripped ? `First-out: ${seq.firstOut ?? ''}` : 'No TRIP';
         foTxt.classList.toggle('bad', seq.tripped);
         // VPS
         const ph = seq.vpsPhase.charAt(0);

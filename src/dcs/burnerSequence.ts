@@ -5,12 +5,12 @@
  * Gebaseerd op EN 746-2 en de aangeleverde referenties:
  *  - BMS control narrative PK-2002 (Technip/Unipetrol): safe-start check, spoelpositie, voorspoelen ≥ 5 volumewisselingen,
  *    valve proving (VPS) stappen A–E, laagvuurpositie, waakvlam-TFI 10 s + PFEP 3 s, hoofdvlam-TFI 10 s + MFEP 3 s
- *    (onderbroken waakvlam), run mode, reset na MFT.
+ *    (onderbroken waakvlam), run mode, reset na TRIP.
  *  - Bertrams A681 AWL (FB680 lektest, FB740/FC612 ontsteking, FC651 opwarmen 500/700 °C, FC620 restgas-vrijgave):
  *    stapnummering, opwarmfasen en vrijgave van de afgassen pas "op temperatuur".
  *
  * Stappen (startprogramma):
- *   000 MFT – reset vereist        010 gereed (safe-start)        020 blower start
+ *   000 TRIP – reset vereist        010 gereed (safe-start)        020 blower start
  *   030 spoelpositie lucht          040 voorspoelen + VPS          050 laagvuurpositie
  *   060 waakvlam TFI (10 s)         065 waakvlam stabiel (3 s)     070 hoofdvlam TFI (10 s)
  *   075 hoofdvlam stabiel (3 s)     080 opwarmen 1 (→ 500 °C)      085 opwarmen 2 (→ 700 °C)
@@ -18,7 +18,7 @@
  * Stopprogramma:
  *   100 afgassen uit                110 afbouwen naar laagvuur      120 hoofdgas dicht
  *   130 naspoelen                   140 afkoelen met lucht          150 blower stop → 010
- * Na een MFT: 001 naspoelen (blower blijft draaien), daarna 000 tot reset.
+ * Na een TRIP: 001 naspoelen (blower blijft draaien), daarna 000 tot reset.
  */
 import type { SimContext } from './context';
 import { logChange, logEvent } from './context';
@@ -121,7 +121,7 @@ export class BurnerSequence implements SimModule {
     readonly cfg: BurnerSeqCfg = DEFAULT_SEQ_CFG,
   ) {
     const base = { module: tag, description, unit, area: ctx.area, node: ctx.node };
-    this.tripDef = { ...base, param: 'MFT', type: 'PROCESS', priority: 'CRITICAL' };
+    this.tripDef = { ...base, param: 'TRIP', type: 'PROCESS', priority: 'CRITICAL' };
     this.flameDiscDef = { ...base, param: 'FLAME_DISC', type: 'DEVICE', priority: 'WARNING' };
     this.vpsDef = { ...base, param: 'VPS_FAIL', type: 'PROCESS', priority: 'WARNING' };
     const gasInUse = (s: BurnerSequence): boolean => s.step >= 60 && s.step < 130;
@@ -152,7 +152,7 @@ export class BurnerSequence implements SimModule {
   get startPermissives(): { text: string; ok: boolean }[] {
     const io = this.io;
     return [
-      { text: 'Geen MFT / gereset', ok: !this.tripped && this.step === 10 },
+      { text: 'Geen TRIP / gereset', ok: !this.tripped && this.step === 10 },
       { text: 'Brandstofkleppen dicht (ZSC XV-101A/B, XV-102A/B)', ok: io.fuelValvesClosed },
       { text: 'Ventielen open (ZSO XV-101C, XV-102C)', ok: io.ventsOpen },
       { text: 'Geen vlam gezien (BE-111A/B)', ok: io.flameA < this.cfg.flameOn && io.flameB < this.cfg.flameOn },
@@ -187,18 +187,18 @@ export class BurnerSequence implements SimModule {
     return { ok: true };
   }
   reset(): WriteResult {
-    if (this.step !== 0) return this.reject('Reset enkel na een MFT (stap 000)');
+    if (this.step !== 0) return this.reject('Reset enkel na een TRIP (stap 000)');
     const act = this.causes.find((c) => c.id !== 'FLAME' && c.active(this.io, this));
     if (act) return this.reject(`Trip-oorzaak nog actief: ${act.text}`);
-    logChange(this.ctx, this, 'COMMAND', 'MFT', 'RESET');
+    logChange(this.ctx, this, 'COMMAND', 'TRIP', 'RESET');
     this.tripped = false;
     this.firstOut = null;
     this.vpsResult = 'NOT RUN';
     this.goto(10);
     return { ok: true };
   }
-  /** noodstop vanaf het HMI (HS-100) wordt via io.eStop gelezen; dit is de softknop "MFT" */
-  trip(text = 'Handmatige MFT'): void {
+  /** noodstop vanaf het HMI (HS-100) wordt via io.eStop gelezen; dit is de softknop "TRIP" */
+  trip(text = 'Handmatige brandertrip'): void {
     this.mft(text);
   }
 
@@ -218,7 +218,7 @@ export class BurnerSequence implements SimModule {
     if (this.tripped) return;
     this.tripped = true;
     if (!this.firstOut) this.firstOut = text;
-    logEvent(this.ctx, this, 'EVENT', 'MFT', 'TRIPPED', text);
+    logEvent(this.ctx, this, 'EVENT', 'TRIP', 'TRIPPED', text);
     this.resetOutputs();
     this.io.out.ticSp = null;
     this.stopReq = false;
@@ -239,7 +239,7 @@ export class BurnerSequence implements SimModule {
     this.flameLostT = !fA && !fB ? this.flameLostT + dt : 0;
     const flameExpected = this.step >= 65 && this.step < 120;
     this.ctx.alarms.set(this.flameDiscDef, flameExpected && fA !== fB, `Vlamdetectie ongelijk: A ${io.flameA.toFixed(0)} % / B ${io.flameB.toFixed(0)} %`, null);
-    // vlam gezien zonder brandstof (stap 010–050) > 20 s → MFT (safe-start check)
+    // vlam gezien zonder brandstof (stap 010–050) > 20 s → TRIP (safe-start check)
     this.flameSeenIdleT = this.step >= 10 && this.step <= 50 && (fA || fB) ? this.flameSeenIdleT + dt : 0;
     if (this.flameSeenIdleT > 20) this.mft('Vlam gezien zonder brandstof (safe-start check)');
     // trip-oorzaken
@@ -249,11 +249,11 @@ export class BurnerSequence implements SimModule {
     }
 
     switch (this.step) {
-      case 0: // MFT – wacht op reset
+      case 0: // TRIP – wacht op reset
         o.blower = io.blowerRunning;
         o.airForce = c.coolFlow;
         break;
-      case 1: // naspoelen na MFT
+      case 1: // naspoelen na TRIP
         o.blower = true;
         o.airForce = c.purgeFlow;
         this.purge(dt);
@@ -352,7 +352,7 @@ export class BurnerSequence implements SimModule {
         if (!io.blowerRunning || this.stepTime > 60) this.goto(10);
         break;
     }
-    this.ctx.alarms.set(this.tripDef, this.tripped, `MFT: ${this.firstOut ?? ''}`, null);
+    this.ctx.alarms.set(this.tripDef, this.tripped, `TRIP: ${this.firstOut ?? ''}`, null);
     this.ctx.alarms.set(this.vpsDef, this.vpsResult === 'FAILED', `Valve proving mislukt: ${this.vpsPhase}`, null);
   }
 
@@ -401,7 +401,7 @@ export class BurnerSequence implements SimModule {
 }
 
 export const STEP_NAMES: Record<number, string> = {
-  0: 'MFT – RESET VEREIST', 1: 'MFT – NASPOELEN', 10: 'GEREED (SAFE-START)', 20: 'BLOWER START', 30: 'SPOELPOSITIE LUCHT',
+  0: 'TRIP – RESET VEREIST', 1: 'TRIP – NASPOELEN', 10: 'GEREED (SAFE-START)', 20: 'BLOWER START', 30: 'SPOELPOSITIE LUCHT',
   40: 'VOORSPOELEN + VALVE PROVING', 50: 'LAAGVUURPOSITIE', 60: 'WAAKVLAM TFI', 65: 'WAAKVLAM STABIEL', 70: 'HOOFDVLAM TFI',
   75: 'HOOFDVLAM STABIEL', 80: 'OPWARMEN 1 (500 °C)', 85: 'OPWARMEN 2 (700 °C)', 90: 'OPWARMEN 3 (SP)', 95: 'OP TEMPERATUUR – RUN',
   100: 'STOP: AFGASSEN UIT', 110: 'STOP: AFBOUWEN LAAGVUUR', 120: 'STOP: HOOFDGAS DICHT', 130: 'NASPOELEN', 140: 'AFKOELEN', 150: 'BLOWER STOP',
