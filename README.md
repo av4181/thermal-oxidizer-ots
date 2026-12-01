@@ -1,6 +1,6 @@
 # Operator Training Simulator – Thermische naverbrander (Thermal Oxidizer)
 
-Webgebaseerde OTS (HTML + TypeScript, Vite) voor een thermische naverbrander met afgassenketel, opgebouwd zoals
+Webgebaseerde OTS (HTML + TypeScript, Vite) voor de verticale thermische naverbrander TO-101 (Zeeco), opgebouwd zoals
 [deltav-ots](https://github.com/av4181/deltav-ots): procesmodel → DCS (DeltaV Live) → scenario's/instructeur → UI.
 De verbrandingsberekening bouwt verder op [Combus](https://github.com/av4181/Combus).
 
@@ -13,19 +13,32 @@ npm run dev        # tijdelijke modeltestbank in de browser (de DeltaV Live HMI 
 
 **Status v0.1:** laag 1 (procesmodel) is klaar. DCS, scenario's en HMI volgen (zie `src/dcs`, `src/scenarios`, `src/ui`).
 
-## Installatie (default-configuratie `src/model/toConfig.ts`)
+## Installatie: TO-101 volgens Zeeco P&ID 17091-C0101/C0102 (`src/model/toConfig.ts`)
+
+Verticale thermische naverbrander **zonder warmterecuperatie**, geforceerde trek (blower met VFD) en natuurlijke trek van
+de schoorsteen; geen ID-fan, geen kamerdruktransmitter.
 
 ```
- afgas A  (VOC-lucht, 4000 Nm³/h, ~23 %LEL) ──XV/FV──┐
- afgas B  (N2-procesafgas met H2/CH4/CO/H2S/NH3) ─XV/FV─┤
- aardgas ─XV-A─XV-B─FV─┐                                 ▼
- waakvlam ─XV──────────┤→ brander BR-101 → kamer 4 zones (Ø1,8 × 7 m, 850 °C, ≥ 2 s) → afgassenketel B-201 (10 barg)
- lucht ─FD-fan─FV──────┘    UV-scanner BE-101                                         → ID-fan → schoorsteen (25 m)
+                 schoorsteen  TT-121 (BMS H/HH, waste entry permissive), TT-122 (H/L)
+                     │
+               kegel │ AT-123 (O2) → AIC
+        ┌────────────┴───────────┐
+        │  verbrandingskamer     │ TT-120A/B → HS (keuze) → TIC
+        └──┬──────────────────┬──┘
+   10" ───►│   afgasinlaat    │◄─── 6"     Organoleptic tower: XV-130 (F.O.), FT-130, PT-130 (FSL)
+           │                  │            R-701 dryer:        XV-131 (F.O.), FT-131, PT-131 (FSL)
+           │     brander      │◄── aardgas 120 psig: PCV-101, FT-101 (vortex), PT-101 (L/LL),
+           └────────┬─────────┘    XV-101A (F.C.) – XV-101C vent (F.O.) – XV-101B (F.C.), FV-101 (F.C., ZSL laagvuur,
+                    │              omloop GLV CSC), PT-102 (H/HH)
+   B-101 ──HV-110───┘          waakvlam: PCV-102, XV-102A – XV-102C vent – XV-102B + pilotlucht PCV-104 → menger
+   VFD (SC-110), FT-110         HEI-ontsteker XMR-111, UV-scanners BE-111A/B (2oo2)
+   (thermal mass; FSH purge,    instrumentlucht 120 psig, PSL (PALL) → PT-103
+    FSLL)
 ```
 
-Alle ontwerpwaarden zijn plausibele aannames voor een installatie van ~2 MW aardgas + ~0,8 MW afgassen en
-**moeten vervangen worden door de gegevens van de echte installatie** (P&ID, datasheets kleppen/fans, warmtebalans leverancier).
-Tags (TT-101, PT-101, AT-101, FT-102, …) zijn voorlopig en worden met de HMI-displays vastgelegd.
+Lusnummers zijn **voorlopig** (de P&ID's tonen enkel instrumentfuncties). Afmetingen, debieten en afgassamenstellingen zijn
+**aannames** – te vervangen door de datasheets en de warmtebalans van Zeeco. De code voor een afgassenketel en ID-fan blijft
+beschikbaar (`boiler`, `exit.idFan` in de configuratie), maar staat uit.
 
 ## Willekeurige gassamenstelling
 
@@ -65,7 +78,8 @@ gebruik `registerSpecies` als het afgas daar gevoelig voor is.
 | `equipment/boiler.ts` | vlampijpketel: ε-NTU gaszijde, homogeen trommelmodel (M, E → P, niveau, krimp/zwel), droogkoken |
 | `equipment/gasValve.ts`, `fan.ts` | ISA-75.01 gasklep met actuator, ventilator met curve/affiniteit/VFD |
 | `equipment/instruments.ts` | transmitters/analysers: vertraging, dode tijd (CEMS), ruis, storingen |
-| `thermalOxidizer.ts` | de installatie: drukgedreven gasnetwerk, impliciete kamerdruk, zones in serie, wand, ketel, metingen |
+| `toConfig.ts` | configuratie TO-101: leidingen, kleppen, blower, brander, secties (brander, afgasinlaat, kamer, schoorsteen) |
+| `thermalOxidizer.ts` | de installatie: drukgedreven gasnetwerk, impliciete druk, zones in serie, wand, metingen, malfuncties |
 
 ## Theorie → code
 
@@ -88,15 +102,17 @@ gebruik `registerSpecies` als het afgas daar gevoelig voor is.
 - NIST-waarden ΔHf/LHV, Le Chatelier, Zabetakis, vochtige lucht, stoomtabel.
 - Methaan stoichiometrisch Tad (zonder dissociatie) 2300–2340 K; elementenbalans en O2-doel voor een afgas met H2/CH4/CO/H2S/NH3/CH2Cl2/tolueen.
 - Gesloten reactorzone: volledige verbranding, behoud van elementen en enthalpie; dynamische Tad = stationaire Tad.
-- Installatie: koude opstart tot hoofdvlam met sluitende elementenbalans; spoelen (4 volumewisselingen → < 10 %LEL);
-  ontsteken in een niet-gespoelde kamer → overdruk; gasdruk weg → vlam uit; warm bedrijf 850 °C, τ > 2 s, DRE > 99,99 %,
-  CO laag, SO2/NOx uit H2S/NH3, stoomproductie, kamerdruk −2 mbarg; gechloreerd afgas → HCl.
+- Installatie: koude opstart tot hoofdvlam (voorgemengde waakvlam, beide scanners) met sluitende elementenbalans; spoelen
+  (4 volumewisselingen → < 10 %LEL); ontsteken in een niet-gespoelde kamer → deflagratie; gasdruk weg → vlam uit;
+  instrumentlucht weg → F.C.-kleppen dicht, F.O.-kleppen open; PCV-101 faalt open → hoge druk PT-102; warm bedrijf met beide
+  afgassen 850 °C, τ > 2 s, DRE > 99,99 %, CO laag, natuurlijke trek; gechloreerd afgas → HCl.
 
 ## Bekende vereenvoudigingen (bewust, voor een OTS)
 
 - Geen dissociatie in de energiebalans (relevant pas boven ~1700 °C; de vlamkern wordt apart benaderd voor NO).
 - Brandstof verbrandt zonder pyrolyse naar H2/roet bij zuurstoftekort (onverbrande brandstof blijft als zodanig achter).
-- Eén gemeenschappelijke kamerdruk (geen drukval tussen de zones); kanaal naar de schoorsteen zonder eigen inventaris.
+- Eén gemeenschappelijke druk (geen drukval tussen de zones); de trek wordt over de volledige hoogte berekend.
+- Deflagratie quasi-statisch (geen drukgolven); de piekdruk is een orde van grootte, geen NFPA 68-berekening.
 - Ventilatoren met frequentieregelaar (geen elektrisch motormodel zoals RotorSpeed in deltav-ots).
 - Kinetiek en vlamgrenzen zijn literatuurwaarden – kalibreren op bedrijfsdata waar beschikbaar (`cfg.combustion`).
 

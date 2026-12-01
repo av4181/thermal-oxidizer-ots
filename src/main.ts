@@ -56,18 +56,17 @@ const btn = (f: HTMLElement, text: string, fn: () => void): void => { const b = 
 btn(sim, 'koude start', () => to.initCold());
 btn(sim, 'warme start', () => to.initHot());
 
-const fans = group('Fans');
-check(fans, 'FD-fan run', () => to.fdFan.run, (b) => { to.fdFan.run = b; });
-slider(fans, 'FD-fan speed', () => to.fdFan.speedCmd, (x) => { to.fdFan.speedCmd = x; });
-check(fans, 'ID-fan run', () => to.idFan!.run, (b) => { to.idFan!.run = b; });
-slider(fans, 'ID-fan speed', () => to.idFan!.speedCmd, (x) => { to.idFan!.speedCmd = x; });
+const fans = group('Verbrandingslucht B-101');
+check(fans, 'B-101 run', () => to.fdFan.run, (b) => { to.fdFan.run = b; });
+slider(fans, 'VFD speed', () => to.fdFan.speedCmd, (x) => { to.fdFan.speedCmd = x; });
 valve(fans, to.airValve);
-valve(fans, to.damper);
-const br = group('Brander');
-check(br, 'ontsteker', () => to.igniter, (b) => { to.igniter = b; });
-for (const v of [to.pilotXv, to.ngXvA, to.ngXvB, to.ngFcv]) valve(br, v);
+const fg = group('Aardgas (C0101)');
+for (const v of [to.ngXvA, to.ngVent, to.ngXvB, to.ngFcv]) valve(fg, v);
+const pg = group('Waakvlam');
+check(pg, 'HEI XMR-111', () => to.igniter, (b) => { to.igniter = b; });
+for (const v of [to.pilotXv, to.pilotVent, to.pilotXvB]) valve(pg, v);
 const wg = group('Afgassen');
-for (const w of to.waste) { valve(wg, w.xv); valve(wg, w.fcv); }
+for (const w of to.waste) { valve(wg, w.xv); if (w.fcv) valve(wg, w.fcv); }
 if (to.boiler) { const b = group('Ketel'); for (const v of [to.boiler.fwValve, to.boiler.steamValve, to.boiler.bdValve]) valve(b, v); }
 
 const table = root.querySelector<HTMLTableElement>('#meas')!;
@@ -77,6 +76,8 @@ const render = (): void => {
   const rows = Object.values(to.meas).map((s) => `<tr><td>${s.tag}</td><td class="v ${s.good ? '' : 'bad'}">${s.value.toFixed(s.cfg.hi - s.cfg.lo > 200 ? 0 : 2)}</td></tr>`);
   rows.push(`<tr><td>vlam (waak/hoofd)</td><td class="v">${to.burner.pilotFlame ? 'P' : '-'} / ${to.burner.mainFlame ? 'M' : '-'}</td></tr>`);
   rows.push(`<tr><td>%LEL kamer (diagnose)</td><td class="v">${to.chamberLEL.toFixed(1)}</td></tr>`);
+  rows.push(`<tr><td>kamerdruk mbarg (diagnose)</td><td class="v">${to.chamberPressure.toFixed(2)}</td></tr>`);
+  rows.push(`<tr><td>CO / NOx mg/Nm³ (diagnose)</td><td class="v">${(to.stackRaw.CO ?? 0).toFixed(0)} / ${(to.stackRaw.NOX ?? 0).toFixed(0)}</td></tr>`);
   rows.push(`<tr><td>verblijftijd s (diagnose)</td><td class="v">${to.residenceTime.toFixed(2)}</td></tr>`);
   table.innerHTML = `<tr><td><b>t = ${(to.t / 60).toFixed(1)} min</b></td><td></td></tr>` + rows.join('');
   if (to.events.length !== nEv) { nEv = to.events.length; ev.innerHTML = to.events.map((e) => `${(e.t / 60).toFixed(1)} min  ${e.msg}`).reverse().join('<br>'); }

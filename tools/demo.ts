@@ -1,8 +1,11 @@
 /**
- * Demonstratie / rooktest van het procesmodel zonder DCS: een eenvoudige "automatische operator" met PI-regelaars
- * doorloopt een koude opstart: fans → spoelen → waakvlam → hoofdvlam → opwarmen → afgassen in → ketel op druk.
+ * Demonstratie / rooktest van het procesmodel zonder DCS: een eenvoudige "automatische operator" volgt de
+ * Zeeco-regelfilosofie (P&ID C0102) en doorloopt een koude opstart:
+ *   blower → spoelen → waakvlam → hoofdvlam (laagvuur) → opwarmen → afgassen in dienst.
+ * Regeling (vereenvoudigd): TIC (keuze TT-120A/B) split range
+ *   50–100 % → aardgas-SP (FIC-101) ;  0–50 % omgekeerd → extra (koel)lucht
+ *   lucht-SP (FIC-110 → VFD) = stoichiometrische lucht voor het aardgas × marge + max(extra lucht TIC, O2-regelaar AIC-123)
  *   npm run demo
- * De regelingen hier zijn bewust simpel (geen BMS); de echte regel- en beveiligingslogica komt in src/dcs.
  */
 import { ThermalOxidizer, kToC } from '../src/model';
 
@@ -19,74 +22,63 @@ class PI {
 const to = new ThermalOxidizer();
 to.initCold();
 const dt = 0.5;
-const m = to.meas;
-const pv = (t: string): number => m[t].value;
+const pv = (t: string): number => to.meas[t].value;
 const log = (msg: string): void => console.log(`${(to.t / 60).toFixed(1).padStart(6)} min | ${msg}`);
 const status = (): string =>
-  `T1 ${pv('TT-101').toFixed(0)} T3 ${pv('TT-103').toFixed(0)} °C | P ${pv('PT-101').toFixed(1)} mbarg | air ${pv('FT-101').toFixed(0)} NG ${pv('FT-102').toFixed(0)} Nm³/h | O2 ${pv('AT-101').toFixed(1)} % | UV ${pv('BE-101').toFixed(0)} | ` +
-  `WHB ${pv('TT-201').toFixed(0)} °C ${pv('PT-201').toFixed(1)} barg L ${pv('LT-201').toFixed(0)} % ${pv('FT-201').toFixed(2)} t/h | CO ${to.stackRaw.CO?.toFixed(1)} NOx ${to.stackRaw.NOX?.toFixed(0)} SO2 ${to.stackRaw.SO2?.toFixed(0)} mg/Nm³`;
+  `TT-120 ${pv('TT-120A').toFixed(0)} TT-121 ${pv('TT-121').toFixed(0)} °C | air ${pv('FT-110').toFixed(0)} NG ${pv('FT-101').toFixed(0)} Nm³/h | O2 ${pv('AT-123').toFixed(1)} % | ` +
+  `BE ${pv('BE-111A').toFixed(0)}/${pv('BE-111B').toFixed(0)} | P ${to.chamberPressure.toFixed(1)} mbarg | CO ${to.stackRaw.CO?.toFixed(1)} NOx ${to.stackRaw.NOX?.toFixed(0)} mg/Nm³`;
 const run = (sec: number, each?: () => void): void => { for (let i = 0; i < sec / dt; i++) { each?.(); to.step(dt); } };
 
-// regelaars
-const pPI = new PI(-0.04, 5, 0.2, 1, 0.5); // kamerdruk → ID-fan toerental
-const lPI = new PI(0.03, 120, 0, 1, 0); // trommelniveau → voedingswaterklep
-const tPI = new PI(0.5, 150, 30, 220, 60); // kamertemperatuur → aardgasdebiet-SP [Nm³/h]
-const fPI = new PI(0.004, 5, 0, 1, 0.6); // aardgasdebiet → FV-NG
-const aPI = new PI(0.0006, 4, 0.1, 1, 0.3); // luchtdebiet → FV-AIR
-const oPI = new PI(0.03, 90, 0.85, 1.6, 1.1); // O2-trim op de lucht/gas-verhouding
-const sPI = new PI(0.1, 60, 0, 1, 0); // trommeldruk → stoomklep
-const AFR = 9.7; // stoich. lucht/gas (Nm³/Nm³) voor H-gas
+const AFR = 9.7; // stoichiometrische lucht/gas Nm³/Nm³
+const tic = new PI(1.0, 240, 0, 100, 60); // % uitgang
+const fic101 = new PI(0.004, 5, 0, 1, 0.6); // aardgas → FV-101
+const fic110 = new PI(0.00015, 4, 0.1, 1, 0.15); // lucht → VFD
+const aic = new PI(80, 120, 0, 3000, 0); // O2 → extra lucht Nm³/h (laag O2 → meer lucht)
 let tSp = 0;
-let o2Trim = false, wasteIn = false;
-const pressure = (): void => { to.idFan!.speedCmd = pPI.run(-2, pv('PT-101'), dt); };
-const drum = (): void => { to.boiler!.fwValve.signal = lPI.run(50, pv('LT-201'), dt); };
-const combustion = (): void => {
-  tSp = Math.min(850, tSp + (3 / 60) * dt);
-  const ngSp = tPI.run(tSp, pv('TT-103'), dt);
-  const trim = o2Trim ? oPI.run(3.5, pv('AT-101'), dt, true) : 1.6;
-  // kruisbegrenzing: gas niet meer dan de lucht toelaat, lucht minstens wat het gas vraagt (en minimaal 900 Nm³/h)
-  // met afgas A (lucht + VOC) in dienst komt de zuurstof uit het afgas: brander op minimale (koel)lucht, geen kruisbegrenzing
-  const airSp = wasteIn ? 700 : Math.max(900, ngSp * AFR * trim, pv('FT-102') * AFR * 1.05);
-  const ngLim = wasteIn ? ngSp : Math.min(ngSp, pv('FT-101') / (AFR * 1.05));
-  to.ngFcv.signal = fPI.run(ngLim, pv('FT-102'), dt);
-  to.airValve.signal = aPI.run(airSp, pv('FT-101'), dt);
-  pressure(); drum();
-  if (pv('PT-201') > 1) to.boiler!.steamValve.signal = sPI.run(10, pv('PT-201'), dt, true);
+const NG_MAX = 200, AIR_EXTRA_MAX = 3000;
+const control = (ramp = 4): void => {
+  tSp = Math.min(850, tSp + (ramp / 60) * dt);
+  const out = tic.run(tSp, pv('TT-120A'), dt); // REV: te koud → uitgang omhoog
+  const ngSp = Math.max(0.25, (out - 50) / 50) * NG_MAX; // 50–100 % → gas (minimaal laagvuur 25 %)
+  const extraTic = (Math.max(0, 50 - out) / 50) * AIR_EXTRA_MAX; // 0–50 % → koellucht
+  const extraO2 = aic.run(3, pv('AT-123'), dt);
+  const airSp = Math.max(800, pv('FT-101') * AFR * 1.1 + Math.max(extraTic, extraO2));
+  to.ngFcv.signal = fic101.run(Math.min(ngSp, pv('FT-110') / (AFR * 1.05)), pv('FT-101'), dt);
+  to.fdFan.speedCmd = fic110.run(airSp, pv('FT-110'), dt);
 };
 
 const t0 = performance.now();
-log('ID-fan en FD-fan starten, spoelen (5 min, ~5 volumewisselingen)');
-to.idFan!.run = true; to.fdFan.run = true; to.fdFan.speedCmd = 0.9; to.airValve.signal = 0.7;
-run(300, () => { pressure(); drum(); });
-log(status());
-to.airValve.signal = 0.25;
-run(30, pressure);
-log('waakvlam: ontsteker + XV-PILOT (10 s)');
-to.igniter = true; to.pilotXv.signal = 1;
-run(10, pressure);
+log('blower B-101 start, spoelen 5 min op hoog debiet (FSH purge)');
+to.fdFan.run = true; to.fdFan.speedCmd = 0.9;
+run(300);
+log(`${status()} | %LEL kamer ${to.chamberLEL.toFixed(2)}`);
+to.fdFan.speedCmd = 0.15;
+run(30);
+log('waakvlam: XV-102A/B open, ventiel XV-102C dicht, HEI 10 s');
+to.pilotVent.signal = 0; to.pilotXv.signal = 1; to.pilotXvB.signal = 1; to.igniter = true;
+run(10);
 to.igniter = false;
-log(`waakvlam ${to.burner.pilotFlame ? 'AAN' : 'UIT'} | UV ${pv('BE-101').toFixed(0)} %`);
-log('hoofdgas: XV-NG-A/B open, laagvuur');
-to.ngXvA.signal = 1; to.ngXvB.signal = 1; to.ngFcv.signal = 0.6;
-run(15, pressure);
+log(`waakvlam ${to.burner.pilotFlame ? 'AAN' : 'UIT'} | BE-111A/B ${pv('BE-111A').toFixed(0)}/${pv('BE-111B').toFixed(0)} %`);
+log('hoofdgas: XV-101C dicht, XV-101A/B open, FV-101 laagvuur');
+to.ngVent.signal = 0; to.ngXvA.signal = 1; to.ngXvB.signal = 1; to.ngFcv.signal = 0.55;
+run(15);
 log(`hoofdvlam ${to.burner.mainFlame ? 'AAN' : 'UIT'} | ${status()}`);
-to.pilotXv.signal = 0;
-tSp = pv('TT-103');
-for (let k = 0; k < 9; k++) {
-  run(1200, combustion);
-  if (pv('TT-103') > 700) o2Trim = true;
-  log(`SP ${tSp.toFixed(0)} | ${status()} | hot face ${kToC(to.walls[2].hotFace).toFixed(0)} °C`);
-}
-log('afgas B (procesafgas) in dienst');
+to.pilotXv.signal = 0; to.pilotXvB.signal = 0; to.pilotVent.signal = 1;
+// opwarmen: TIC-uitgang begrensd op ≥ 50 % (geen koellucht); anders blaast de split range de koude vlam uit
+tic.lo = 50;
+tSp = pv('TT-120A');
+// opwarmen tot de 'waste entry permissive' (kamer ≥ 800 °C en SP bereikt)
+while (pv('TT-120A') < 820 || tSp < 850) { run(1200, () => control(4)); log(`SP ${tSp.toFixed(0)} | ${status()} | hot face ${kToC(to.walls[3].hotFace).toFixed(0)} °C`); }
+log('afgas R-701 dryer (XV-131) in dienst; TIC-uitgang weer 0–100 % (koellucht toegestaan)');
+tic.lo = 0;
 to.waste[1].xv.signal = 1;
-run(600, () => { to.waste[1].fcv.signal = Math.min(0.85, to.waste[1].fcv.signal + dt / 300); combustion(); });
+run(600, () => control());
 log(status());
-log('afgas A (VOC-lucht) langzaam in dienst; verbrandingslucht naar minimum (afgas A levert de O2)');
+log('afgas Organoleptic tower (XV-130) in dienst');
 to.waste[0].xv.signal = 1;
-run(1800, () => { to.waste[0].fcv.signal = Math.min(0.3, to.waste[0].fcv.signal + dt / 1200); if (to.waste[0].fcv.signal > 0.2) wasteIn = true; combustion(); });
 for (let k = 0; k < 3; k++) {
-  run(900, combustion);
-  log(`${status()} | WG-A ${pv('FT-WG-A').toFixed(0)} Nm³/h ${pv('AT-WG-A-LEL').toFixed(1)} %LEL | DRE tolueen ${(100 * to.dre('C7H8')).toFixed(4)} % | τ ${to.residenceTime.toFixed(2)} s`);
+  run(900, () => control());
+  log(`${status()} | FT-130 ${pv('FT-130').toFixed(0)} FT-131 ${pv('FT-131').toFixed(0)} Nm³/h | DRE hexaan ${(100 * to.dre('C6H14')).toFixed(4)} % | τ ${to.residenceTime.toFixed(2)} s`);
 }
 log(`gebeurtenissen: ${to.events.map((e) => `${(e.t / 60).toFixed(1)} min ${e.msg}`).join(' | ')}`);
 console.log(`rekentijd ${((performance.now() - t0) / 1000).toFixed(1)} s voor ${(to.t / 3600).toFixed(2)} h procestijd`);

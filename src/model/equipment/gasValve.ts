@@ -58,6 +58,8 @@ export class GasValve implements Malfunctional {
   /** werkelijke steelstand 0..1 */
   vsp: number;
   airFail = false;
+  /** instrumentlucht weg op installatieniveau (gezet door de installatie) */
+  iaLoss = false;
   stuck = false;
   leak = 0;
   readonly cfg: Required<GasValveCfg>;
@@ -66,7 +68,7 @@ export class GasValve implements Malfunctional {
     this.vsp = vsp0;
     this.signal = vsp0;
   }
-  get required(): number { return this.airFail ? this.cfg.failPos : clamp(this.signal, 0, 1); }
+  get required(): number { return this.airFail || this.iaLoss ? this.cfg.failPos : clamp(this.signal, 0, 1); }
   get open(): boolean { return this.vsp > 0.98; }
   get closed(): boolean { return this.vsp < 0.02; }
   step(dt: number): void {

@@ -47,32 +47,33 @@ describe('GasZone (reactor)', () => {
   });
 });
 
-describe('Thermische naverbrander – integrale testen', () => {
+describe('Thermische naverbrander TO-101 – integrale testen', () => {
+  /** blower aan, spoelen, waakvlam, hoofdvlam laagvuur (zoals de BMS-sequentie het later zal doen) */
   const coldStartToFlame = (to: ThermalOxidizer): void => {
     to.initCold();
-    to.idFan!.run = true; to.idFan!.speedCmd = 0.6;
-    to.fdFan.run = true; to.fdFan.speedCmd = 0.9; to.airValve.signal = 0.7;
+    to.fdFan.run = true; to.fdFan.speedCmd = 0.9;
     for (let i = 0; i < 400; i++) to.step(0.5);
-    to.airValve.signal = 0.25;
+    to.fdFan.speedCmd = 0.15;
     for (let i = 0; i < 60; i++) to.step(0.5);
-    to.igniter = true; to.pilotXv.signal = 1;
+    to.pilotVent.signal = 0; to.pilotXv.signal = 1; to.pilotXvB.signal = 1; to.igniter = true;
     for (let i = 0; i < 20; i++) to.step(0.5);
     to.igniter = false;
-    to.ngXvA.signal = 1; to.ngXvB.signal = 1; to.ngFcv.signal = 0.7;
+    to.ngVent.signal = 0; to.ngXvA.signal = 1; to.ngXvB.signal = 1; to.ngFcv.signal = 0.55;
     for (let i = 0; i < 40; i++) to.step(0.5);
   };
 
-  it('koude opstart: spoelen, waakvlam, hoofdvlam; elementenbalans sluit', () => {
+  it('koude opstart: spoelen, waakvlam (voorgemengd), hoofdvlam; beide scanners zien de vlam; elementenbalans sluit', () => {
     const to = new ThermalOxidizer();
     to.initCold();
     const inv0 = to.inventory();
     coldStartToFlame(to);
     expect(to.burner.pilotFlame).toBe(true);
     expect(to.burner.mainFlame).toBe(true);
-    expect(to.meas['BE-101'].value).toBeGreaterThan(50);
-    expect(to.meas['TT-101'].value).toBeGreaterThan(200);
+    expect(to.meas['BE-111A'].value).toBeGreaterThan(50);
+    expect(to.meas['BE-111B'].value).toBeGreaterThan(50);
+    expect(to.meas['TT-120A'].value).toBeGreaterThan(50);
+    expect(to.meas['FT-101'].value).toBeGreaterThan(30);
     expect(to.overpressure).toBe(false);
-    // Σin − Σuit = Δinventaris, per element
     const acc = elDiff(to.inventory(), inv0);
     const net = elDiff(to.cumIn, to.cumOut);
     for (const el of ['C', 'H', 'O', 'N']) expect(Math.abs((net[el] ?? 0) - (acc[el] ?? 0))).toBeLessThan(1e-9 * Math.max(1, Math.abs(elements(to.cumIn)[el] ?? 0)));
@@ -81,87 +82,103 @@ describe('Thermische naverbrander – integrale testen', () => {
   it('spoelen verdunt een met gas gevulde kamer (≥ 4 volumewisselingen → < 10 %LEL)', () => {
     const to = new ThermalOxidizer();
     to.initCold();
-    for (const z of to.zones) z.fill({ CH4: 0.04, O2: 0.2, N2: 0.76 }, 288.15, P_ATM);
+    for (const z of to.zones) z.fill({ CH4: 0.04, O2: 0.2, N2: 0.76 }, 298.15, P_ATM);
     expect(to.chamberLEL).toBeGreaterThan(75);
-    to.idFan!.run = true; to.idFan!.speedCmd = 0.6; to.fdFan.run = true; to.fdFan.speedCmd = 0.9; to.airValve.signal = 0.7;
+    to.fdFan.run = true; to.fdFan.speedCmd = 0.9;
     const V = to.zones.reduce((a, z) => a + z.V, 0);
     let vol = 0;
-    while (vol < 4 * V) { to.step(0.5); vol += (to.airFlow * 8314.46 * 288.15) / P_ATM * 0.5; }
+    while (vol < 4 * V) { to.step(0.5); vol += ((to.airFlow * 8314.46 * 298.15) / P_ATM) * 0.5; }
     expect(to.chamberLEL).toBeLessThan(10);
   }, 60000);
 
   it('ontsteken in een niet-gespoelde kamer geeft een deflagratie (overdrukgebeurtenis)', () => {
     const to = new ThermalOxidizer();
     to.initCold();
-    for (const z of to.zones.slice(0, 2)) z.fill({ CH4: 0.07, O2: 0.195, N2: 0.735 }, 288.15, P_ATM);
-    to.idFan!.run = true; to.idFan!.speedCmd = 0.5; to.fdFan.run = true; to.fdFan.speedCmd = 0.9; to.airValve.signal = 0.25;
-    for (let i = 0; i < 4; i++) to.step(0.5);
-    to.igniter = true; to.pilotXv.signal = 1;
+    // gaslek in een stilstaande installatie: kamer gevuld met 7 % CH4, blower uit (geen voorspoeling)
+    for (const z of to.zones.slice(0, 5)) z.fill({ CH4: 0.07, O2: 0.195, N2: 0.735 }, 298.15, P_ATM);
+    to.pilotVent.signal = 0; to.pilotXv.signal = 1; to.pilotXvB.signal = 1; to.igniter = true;
     for (let i = 0; i < 20; i++) to.step(0.5);
     expect(to.maxP - P_ATM).toBeGreaterThan(5000);
     expect(to.overpressure).toBe(true);
     expect(to.events.some((e) => e.msg.includes('OVERPRESSURE'))).toBe(true);
   }, 60000);
 
-  it('wegvallen gasdruk → vlam uit, UV-signaal weg', () => {
+  it('wegvallen gasdruk → PT-101 laag, vlam uit, beide scanners zonder signaal', () => {
     const to = new ThermalOxidizer();
     coldStartToFlame(to);
-    to.pilotXv.signal = 0;
+    to.pilotXv.signal = 0; to.pilotXvB.signal = 0;
     for (let i = 0; i < 10; i++) to.step(0.5);
     expect(to.burner.mainFlame).toBe(true);
-    to.setMalfunction('ngPressureLoss', 0.97);
+    to.setMalfunction('ngPressureLoss', 0.99);
     for (let i = 0; i < 20; i++) to.step(0.5);
+    expect(to.meas['PT-101'].value).toBeLessThan(200);
     expect(to.burner.mainFlame).toBe(false);
-    expect(to.meas['BE-101'].value).toBeLessThan(5);
+    expect(to.meas['BE-111A'].value).toBeLessThan(5);
+    expect(to.meas['BE-111B'].value).toBeLessThan(5);
   }, 60000);
 
-  it('warm bedrijf met afgassen: 850 °C, ≥ 2 s, DRE > 99,99 %, CO laag, stoom geproduceerd, druk geregeld', () => {
+  it('instrumentlucht weg: blokkleppen (F.C.) dicht, ventielen en afgaskleppen (F.O.) open', () => {
     const to = new ThermalOxidizer();
+    coldStartToFlame(to);
+    to.setMalfunction('iaLoss', 1);
+    for (let i = 0; i < 20; i++) to.step(0.5);
+    expect(to.ngXvA.closed && to.ngXvB.closed && to.ngFcv.closed).toBe(true);
+    expect(to.ngVent.open && to.pilotVent.open).toBe(true);
+    for (const w of to.waste) expect(w.xv.open).toBe(true);
+    expect(to.meas['PT-103'].value).toBeLessThan(0.5);
+    expect(to.burner.mainFlame).toBe(false);
+  }, 60000);
+
+  it('PCV-101 faalt open → hoge druk na FV-101 (PT-102)', () => {
+    const to = new ThermalOxidizer();
+    coldStartToFlame(to);
+    const p0 = to.meas['PT-102'].value;
+    to.setMalfunction('ngPcvFailOpen', 1);
+    for (let i = 0; i < 20; i++) to.step(0.5);
+    expect(to.meas['PT-101'].value).toBeGreaterThan(5000 * 0.5);
+    expect(to.meas['PT-102'].value).toBeGreaterThan(2 * p0);
+  }, 60000);
+
+  const hotRun = (to: ThermalOxidizer, seconds: number): void => {
     to.initHot();
     const dt = 0.5;
-    to.idFan!.run = true; to.idFan!.speed = 0.6; to.idFan!.speedCmd = 0.6;
-    to.fdFan.run = true; to.fdFan.speed = 0.9; to.fdFan.speedCmd = 0.9;
-    to.airValve.signal = to.airValve.vsp = 0.15;
-    to.ngXvA.signal = to.ngXvA.vsp = 1; to.ngXvB.signal = to.ngXvB.vsp = 1; to.ngFcv.signal = to.ngFcv.vsp = 0.8;
+    to.fdFan.run = true; to.fdFan.speed = 0.3; to.fdFan.speedCmd = 0.3;
+    for (const v of [to.ngVent, to.pilotVent]) { v.signal = 0; v.vsp = 0; }
+    to.ngXvA.signal = to.ngXvA.vsp = 1; to.ngXvB.signal = to.ngXvB.vsp = 1; to.ngFcv.signal = to.ngFcv.vsp = 0.75;
     for (const w of to.waste) { w.xv.signal = w.xv.vsp = 1; }
-    to.waste[0].fcv.signal = to.waste[0].fcv.vsp = 0.28;
-    to.waste[1].fcv.signal = to.waste[1].fcv.vsp = 0.85;
-    to.igniter = true; to.pilotXv.signal = 1; // brander aansteken in de hete kamer
-    const tPI = new PI(0.004, 60, 0.3, 1, 0.8), pPI = new PI(-0.04, 5, 0.2, 1, 0.6), lPI = new PI(0.03, 120, 0, 1, 0.3), sPI = new PI(0.1, 60, 0, 1, 0.3);
-    for (let i = 0; i < 2400; i++) {
-      if (i === 20) { to.igniter = false; to.pilotXv.signal = 0; }
-      to.ngFcv.signal = tPI.run(850, to.meas['TT-103'].value, dt);
-      to.idFan!.speedCmd = pPI.run(-2, to.meas['PT-101'].value, dt);
-      to.boiler!.fwValve.signal = lPI.run(50, to.meas['LT-201'].value, dt);
-      to.boiler!.steamValve.signal = sPI.run(10, to.meas['PT-201'].value, dt, true);
+    to.pilotXv.signal = 1; to.pilotXvB.signal = 1; to.igniter = true;
+    // TIC → aardgas; lucht in verhouding met O2-trim (vereenvoudigde versie van de Zeeco-regeling)
+    const tic = new PI(0.004, 60, 0.3, 1, 0.75), aic = new PI(0.01, 60, 0.1, 1, 0.3);
+    for (let i = 0; i < seconds / dt; i++) {
+      if (i === 20) { to.igniter = false; to.pilotXv.signal = 0; to.pilotXvB.signal = 0; }
+      to.ngFcv.signal = tic.run(850, to.meas['TT-120A'].value, dt);
+      to.fdFan.speedCmd = aic.run(6, to.meas['AT-123'].value, dt);
       to.step(dt);
     }
+  };
+
+  it('warm bedrijf met beide afgassen: 850 °C, verblijftijd ≥ 2 s, DRE > 99,99 %, CO laag, natuurlijke trek', () => {
+    const to = new ThermalOxidizer();
+    hotRun(to, 1200);
     expect(to.burner.mainFlame).toBe(true);
-    expect(to.meas['TT-103'].value).toBeGreaterThan(830);
-    expect(to.meas['TT-103'].value).toBeLessThan(870);
-    expect(to.meas['PT-101'].value).toBeGreaterThan(-4);
-    expect(to.meas['PT-101'].value).toBeLessThan(0);
+    expect(to.meas['TT-120A'].value).toBeGreaterThan(830);
+    expect(to.meas['TT-120A'].value).toBeLessThan(870);
+    expect(to.meas['AT-123'].value).toBeGreaterThan(4);
     expect(to.residenceTime).toBeGreaterThan(2);
-    expect(to.dre('C7H8')).toBeGreaterThan(0.9999);
+    expect(to.dre('C6H14')).toBeGreaterThan(0.9999);
+    expect(to.dre('iC4H10')).toBeGreaterThan(0.9999);
     expect(to.stackRaw.CO).toBeLessThan(50);
-    expect(to.stackRaw.SO2).toBeGreaterThan(100); // H2S uit afgas B → SO2
-    expect(to.stackRaw.NOX).toBeGreaterThan(20); // NH3 → brandstof-NOx
-    expect(to.boiler!.wSteam).toBeGreaterThan(0.3);
-    expect(to.meas['TT-201'].value).toBeLessThan(300);
+    expect(to.meas['FT-130'].value).toBeGreaterThan(2500);
+    expect(to.meas['FT-131'].value).toBeGreaterThan(550);
+    expect(to.chamberPressure).toBeLessThan(0); // natuurlijke trek van de schoorsteen
+    expect(to.meas['TT-121'].value).toBeGreaterThan(600);
   }, 120000);
 
-  it('gechloreerd afgas (dichloormethaan): chloor komt als HCl in het rookgas, Cl2 volgens Deacon-evenwicht klein', () => {
+  it('gechloreerd afgas (dichloormethaan in de drogerlucht): chloor als HCl, weinig Cl2', () => {
     const cfg: ToConfig = structuredClone(DEFAULT_TO);
-    cfg.wasteGases[0].composition = { basis: 'mol', components: { N2: 77.4, O2: 20.6, H2O: 1.5, toluene: 0.15, CH2Cl2: 0.1 } };
+    cfg.wasteGases[1].composition = { basis: 'mol', components: { N2: 97.4, 'n-hexane': 1.2, CH2Cl2: 0.4, H2O: 1.0 } };
     const to = new ThermalOxidizer(cfg);
-    to.initHot();
-    to.idFan!.run = true; to.idFan!.speed = 0.7; to.idFan!.speedCmd = 0.7;
-    to.fdFan.run = true; to.fdFan.speed = 0.9; to.fdFan.speedCmd = 0.9;
-    to.airValve.signal = to.airValve.vsp = 0.15;
-    to.ngXvA.signal = to.ngXvA.vsp = 1; to.ngXvB.signal = to.ngXvB.vsp = 1; to.ngFcv.signal = to.ngFcv.vsp = 0.75;
-    to.waste[0].xv.signal = to.waste[0].xv.vsp = 1; to.waste[0].fcv.signal = to.waste[0].fcv.vsp = 0.28;
-    to.igniter = true; to.pilotXv.signal = 1;
-    for (let i = 0; i < 400; i++) { if (i === 20) { to.igniter = false; to.pilotXv.signal = 0; } to.step(0.5); }
+    hotRun(to, 300);
     expect(to.dre('CH2Cl2')).toBeGreaterThan(0.999);
     const hcl = to.exitComp.HCl ?? 0, cl2 = to.exitComp.Cl2 ?? 0;
     expect(hcl).toBeGreaterThan(0);

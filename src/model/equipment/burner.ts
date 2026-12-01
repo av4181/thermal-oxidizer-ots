@@ -2,14 +2,15 @@
  * Brander met waakvlam (pilot), ontsteker en UV-vlamdetector.
  *
  * Fysisch gedrag (de BMS-logica zelf – purge, safety time, trips – zit in de DCS-laag):
- *  - Waakvlam ontsteekt als de ontsteker vonkt, er waakvlamgas is en de luchtstroom binnen het venster ligt (ontstekingsvertraging).
+ *  - Voorgemengde waakvlam (pilotgas + pilotlucht via menger, Zeeco): ontsteekt als de HEI-ontsteker vonkt, er waakvlamgas
+ *    is en het pilotmengsel binnen φ 0,5…1,8 ligt; de verbrandingslucht mag de waakvlam niet afblazen.
  *    Eenmaal brandend blijft ze branden zonder ontsteker zolang gas en lucht in het venster blijven.
  *  - Hoofdvlam ontsteekt aan de waakvlam als het brandermengsel ontvlambaar is (Le Chatelier + Zabetakis op de mengtemperatuur)
  *    of als de kamer al heet is. Ze blijft stabiel zolang φ binnen [φ_lean(T_kamer), φ_rich] ligt, er minimaal brandstof is
  *    en de lucht niet boven de afblaasgrens komt (een hete kamer stabiliseert de vlam).
  *  - Een hete kamer (> T_autoIgnition) ontsteekt instromende brandstof spontaan – ook zonder waakvlam (herontsteking!).
  *  - Vlam-NO: Zeldovich bij de adiabatische vlamtemperatuur van het brandermengsel gedurende τ_flame.
- *  - UV-scanner: ziet de waakvlam en hoofdvlam, niet het gloeiende vuurvast.
+ *  - Twee UV-scanners (BE-A/B, 2oo2 in de BMS): zien de waakvlam en hoofdvlam, niet het gloeiende vuurvast.
  */
 import { type Comp, add, enthalpy, flammability, heatRelease, o2Demand, temperatureFromH, total } from '../thermo/mixture';
 import { burnComplete } from '../combustion/calc';
@@ -40,6 +41,8 @@ export interface BurnerCfg {
 
 export interface BurnerIn {
   pilotGas: Comp; // kmol/s
+  /** pilotlucht (voorgemengd met het pilotgas) [kmol/s]; ontbreekt → de verbrandingslucht moet de waakvlam voeden */
+  pilotAir?: Comp;
   fuel: Comp; // kmol/s hoofdbrandstof + afgassen die via de brander gaan (volledige samenstelling, ook hun O2/N2)
   air: Comp; // kmol/s verbrandingslucht
   mixT: number; // K mengtemperatuur van de branderstromen
@@ -53,8 +56,9 @@ export interface BurnerIn {
 export class Burner implements Malfunctional {
   pilotFlame = false;
   mainFlame = false;
-  /** UV-signaal 0..100 % */
-  scanner = 0;
+  /** UV-signalen 0..100 % van scanner A en B */
+  scanners: [number, number] = [0, 0];
+  get scanner(): number { return Math.max(...this.scanners); }
   phi = 0;
   /** φ inclusief secundaire zuurstof in de vlamzone */
   phiOverall = 0;
@@ -67,13 +71,13 @@ export class Burner implements Malfunctional {
   readonly cfg: Required<BurnerCfg>;
   // malfuncties
   igniterFail = false;
-  scannerFail = false;
-  scannerStuck = false;
+  scannerFail: [boolean, boolean] = [false, false];
+  scannerStuck: [boolean, boolean] = [false, false];
   pilotPlugged = false;
   tipFouling = 0; // 0..1 verkleint het stabiliteitsvenster
   private ignT = 0;
   private mainT = 0;
-  private noise = 0;
+  private noise = [0, 0];
   constructor(readonly tag: string, c: BurnerCfg) {
     this.cfg = {
       pilotAirMin: 0.03, pilotAirMax: 1.3, minFire: 0.03, phiLeanCold: 0.25, phiLeanHot: 0.12, phiRich: 2.5, blowOff: 1.25,
@@ -87,7 +91,13 @@ export class Burner implements Malfunctional {
     const airTot = total(i.air);
     const airFrac = airTot / c.designAir;
     const pilotGas = this.pilotPlugged ? 0 : total(i.pilotGas);
-    const pilotOk = pilotGas >= c.pilotMin && airFrac >= c.pilotAirMin && airFrac <= c.pilotAirMax;
+    let pilotOk: boolean;
+    if (i.pilotAir) {
+      const pg = this.pilotPlugged ? {} : i.pilotGas;
+      const need = o2Demand(pg);
+      const phiP = need > 0 ? need / Math.max(i.pilotAir.O2 ?? 0, 1e-12) : 0;
+      pilotOk = pilotGas >= c.pilotMin && phiP >= 0.5 && phiP <= 1.8 && airFrac <= c.pilotAirMax;
+    } else pilotOk = pilotGas >= c.pilotMin && airFrac >= c.pilotAirMin && airFrac <= c.pilotAirMax;
     // waakvlam
     if (this.pilotFlame && !pilotOk) { this.pilotFlame = false; this.events.push('pilot flame lost'); }
     if (!this.pilotFlame && pilotOk && i.igniter && !this.igniterFail) {
@@ -159,22 +169,26 @@ export class Burner implements Malfunctional {
       this.noRate = thermalNORate(Tad, i.P, (prod.O2 ?? 0) / nt, (prod.N2 ?? 0) / nt) * Vdot * c.tauFlame;
     }
 
-    // UV-scanner
-    this.noise += (Math.random() - 0.5) * 2 - this.noise * 0.2;
-    let sig = 0;
-    if (this.mainFlame) sig = 55 + 35 * clamp(fuelKW / c.designKW, 0, 1);
-    else if (this.pilotFlame) sig = 30;
-    if (sig > 0) sig += this.noise;
-    if (this.scannerFail) sig = 0;
-    if (this.scannerStuck) sig = 75;
-    this.scanner = clamp(sig, 0, 100);
+    // UV-scanners (elk met eigen ruis en kijkhoek)
+    let base = 0;
+    if (this.mainFlame) base = 55 + 35 * clamp(fuelKW / c.designKW, 0, 1);
+    else if (this.pilotFlame) base = 30;
+    for (const k of [0, 1] as const) {
+      this.noise[k] += (Math.random() - 0.5) * 2 - this.noise[k] * 0.2;
+      let sig = base > 0 ? base * (k === 0 ? 1 : 0.92) + this.noise[k] : 0;
+      if (this.scannerFail[k]) sig = 0;
+      if (this.scannerStuck[k]) sig = 75;
+      this.scanners[k] = clamp(sig, 0, 100);
+    }
   }
 
   malfunctions(): MalfunctionDef[] {
     return [
       { id: 'igniterFail', label: 'Igniter failure (no spark)', min: 0, max: 1, default: 0 },
-      { id: 'scannerFail', label: 'Flame scanner failure (no signal)', min: 0, max: 1, default: 0 },
-      { id: 'scannerStuck', label: 'Flame scanner stuck "flame on" (dangerous)', min: 0, max: 1, default: 0 },
+      { id: 'scannerAFail', label: 'Flame scanner A failure (no signal)', min: 0, max: 1, default: 0 },
+      { id: 'scannerAStuck', label: 'Flame scanner A stuck "flame on" (dangerous)', min: 0, max: 1, default: 0 },
+      { id: 'scannerBFail', label: 'Flame scanner B failure (no signal)', min: 0, max: 1, default: 0 },
+      { id: 'scannerBStuck', label: 'Flame scanner B stuck "flame on" (dangerous)', min: 0, max: 1, default: 0 },
       { id: 'pilotPlugged', label: 'Pilot nozzle plugged', min: 0, max: 1, default: 0 },
       { id: 'tipFouling', label: 'Burner tip fouling (narrow stability window)', min: 0, max: 1, default: 0 },
     ];
@@ -182,13 +196,18 @@ export class Burner implements Malfunctional {
   setMalfunction(id: string, v: number): void {
     const b = v >= 0.5;
     if (id === 'igniterFail') this.igniterFail = b;
-    else if (id === 'scannerFail') this.scannerFail = b;
-    else if (id === 'scannerStuck') this.scannerStuck = b;
+    else if (id === 'scannerAFail') this.scannerFail[0] = b;
+    else if (id === 'scannerAStuck') this.scannerStuck[0] = b;
+    else if (id === 'scannerBFail') this.scannerFail[1] = b;
+    else if (id === 'scannerBStuck') this.scannerStuck[1] = b;
     else if (id === 'pilotPlugged') this.pilotPlugged = b;
     else if (id === 'tipFouling') this.tipFouling = clamp(v, 0, 1);
   }
   getMalfunction(id: string): number {
-    const m: Record<string, number> = { igniterFail: +this.igniterFail, scannerFail: +this.scannerFail, scannerStuck: +this.scannerStuck, pilotPlugged: +this.pilotPlugged, tipFouling: this.tipFouling };
+    const m: Record<string, number> = {
+      igniterFail: +this.igniterFail, scannerAFail: +this.scannerFail[0], scannerAStuck: +this.scannerStuck[0], scannerBFail: +this.scannerFail[1],
+      scannerBStuck: +this.scannerStuck[1], pilotPlugged: +this.pilotPlugged, tipFouling: this.tipFouling,
+    };
     return m[id] ?? 0;
   }
 }
