@@ -1,12 +1,19 @@
-# UI – DeltaV Live HMI
+# src/ui – DeltaV Live HMI voor TO-101
 
-Volgt in de volgende fase, met de DeltaV Live-look uit de HDPE-OTS. Voorstel displays (af te stemmen):
+Hergebruikt de DeltaV Live-shell van de HDPE-OTS (werkbalk, navigatiebalk met display-set-tabs, alarmbanner,
+faceplates, detaildisplays, alarmlijst, Process History View, trendgroepen, Watch Area, instructeursstation,
+scenariopaneel) en voegt de TO-101-displays toe in de stijl van de Europoort DeltaV Live-schermen
+(dunne grijze leidingen, gestippelde gebiedskaders, blauwgrijze connectoren, gecentreerde titel, waardevlakken).
 
-1. **TO-101 overzicht** – verticale naverbrander, brander, afgasinlaten, temperaturen, O2, vlamstatus, BMS-status.
-2. **Brandstofskid (C0101)** – aardgas- en waakvlamtrein met blok-/ventielkleppen (ZSO/ZSC), FV-101, drukken, instrumentlucht.
-3. **Verbrandingslucht en brander (C0102)** – B-101 + VFD, FT-110, HEI, BE-111A/B, regelschema TIC/FIC/AIC.
-4. **BMS** – sequentiestap, permissives, first-out trip, spoeltimer, resetknoppen.
-5. **Afgassen** – XV-130/131, FT/PT, permissive "waste entry".
-6. Alarmlijst, trends, faceplates zoals in de HDPE-OTS.
+| Display    | Bestand          | Inhoud |
+|------------|------------------|--------|
+| OVERVIEW   | toDisplays.ts    | L1: verticale TO met temperatuurkleuring per sectie en vlam, B-101, brandstof, afgassen, analyse, SEQ-101-status, kengetallen |
+| FUEL       | toDisplays.ts    | P&ID C0101: PCV-101, XV-101A/B + ventiel XV-101C, FV-101 + CSC-omloop, waakvlam XV-102A/B/C, instrumentlucht, VPS-status |
+| AIR        | toDisplays.ts    | P&ID C0102: B-101/VFD, FT-110, BR-101, scanners, HEI + regelschema HS-120 → TIC-120 → FY-120 split range → FIC-101 / FY-110 → FIC-110, AIC-123 |
+| WASTE      | toDisplays.ts    | afgaslijnen 130/131 (PT, FT, XV met vrijgaven), samenstelling en DRE per component |
+| **BMS**    | bmsDisplay.ts    | SEQ-101 visueel: stappenketen (start-, stop- en MFT-pad, actieve stap + staptijd), START/STOP/RESET/MFT, HS-100, voorspoelen (volume, tijd, debiet), double block & bleed-mimic met vlam, scanners 2oo2 + TFI, startvoorwaarden, tripoorzaken met first-out, valve proving fasen A–E met PT-104 |
+| ANALYZER   | toDisplays.ts    | AT-124 nat, AY-124 droog @ 11 % O2, verbrandingsgegevens, trend |
+| TRENDS     | toDisplays.ts    | temperaturen, debieten, O2/emissies |
 
-Tot dan toont `src/main.ts` een eenvoudige modeltestbank (geen DeltaV-look) om het procesmodel interactief te proberen.
+Klik op een gem → faceplate; rechtermuisklik → menu; SEQ-101 opent het BMS-display.
+`draw.ts` bevat de tekenkit (leidingen, kaders, connectoren, panelen, lampen, balken); `to.css` de bijbehorende stijl.

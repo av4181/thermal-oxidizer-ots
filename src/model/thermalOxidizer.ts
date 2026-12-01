@@ -115,6 +115,8 @@ export class ThermalOxidizer implements Malfunctional {
   readonly zoneSection: number[];
   /** aantal zones met vuurvaste wand (alle secties) */
   readonly nChamber: number;
+  /** laatste zone die de brandervlam nog bereikt (brander + afgasinlaat) */
+  readonly flameZoneLast: number;
   readonly walls: RefractoryWall[];
   readonly boiler: WasteHeatBoiler | null;
   P: number;
@@ -134,6 +136,8 @@ export class ThermalOxidizer implements Malfunctional {
   cumOut: Comp = {};
   ngFlowK = 0;
   pilotFlowK = 0;
+  /** druk tussen XV-101A en XV-101B [Pa abs] (valve proving, PT-104) */
+  ngPInter = P_ATM;
   heatReleaseKW = 0;
   // ── malfuncties op installatieniveau ────────────────────────────────────────────────────────────────────────────────
   ngPressureLoss = 0; // fractie verlies voedingsdruk aardgas (vóór PCV)
@@ -224,6 +228,7 @@ export class ThermalOxidizer implements Malfunctional {
       }
     });
     this.nChamber = this.zones.length;
+    this.flameZoneLast = Math.max(0, ...cfg.wasteGases.map((w) => (w.entry === 'burner' ? 0 : w.entry.zone)));
     // meetpunten: bovenkant kamer en twee hoogtes in de schoorsteen
     const lastChamber = this.zoneSection.reduce((a, s, i) => (cfg.sections[s].chamber ? i : a), 0);
     const stackZones = this.zoneSection.map((s, i) => (i > lastChamber ? i : -1)).filter((i) => i >= 0);
@@ -255,6 +260,7 @@ export class ThermalOxidizer implements Malfunctional {
     s('PT-101', { lo: 0, hi: 3000, tau: 0.5, noise: 0.002 }, 0); // aardgas na PCV, vóór blokkleppen, mbarg (LL/L)
     s('PT-102', { lo: 0, hi: 2000, tau: 0.5, noise: 0.002 }, 0); // aardgas na FV-101 naar brander, mbarg (H/HH)
     s('PT-103', { lo: 0, hi: 10, tau: 0.5, noise: 0.002 }, 0); // instrumentlucht barg (PSL / PALL)
+    s('PT-104', { lo: 0, hi: 3000, tau: 0.3, noise: 0.001 }, 0); // tussen XV-101A/B mbarg (valve proving, EN 746-2; niet op de Zeeco-P&ID)
     // verbrandingslucht en brander (C0102)
     s('FT-110', { lo: 0, hi: 8000, tau: 1, noise: 0.004 }, 0); // verbrandingslucht Nm³/h (thermal mass) – FSH purge, FSLL
     s('SC-110', { lo: 0, hi: 100, tau: 0.5, noise: 0 }, 0); // toerental VFD %
@@ -266,6 +272,16 @@ export class ThermalOxidizer implements Malfunctional {
     s('TT-121', { lo: 0, hi: 1400, tau: 20, noise: 0.0005 }, ta); // schoorsteen (BMS H/HH, waste entry permissive)
     s('TT-122', { lo: 0, hi: 1400, tau: 20, noise: 0.0005 }, ta); // schoorsteen (TI H/L)
     s('AT-123', { lo: 0, hi: 25, tau: 6, deadTime: 2, noise: 0.002 }, 20.9); // O2 nat, zirkonia
+    // rookgasanalyse schoorsteen AT-124 (heet-nat, extractief, FTIR + ZrO2): vol-% nat en mg/Nm³ nat
+    const ft = { tau: 15, deadTime: 40, noise: 0.002 };
+    s('AT-124-CO2', { lo: 0, hi: 20, ...ft }, 0.04);
+    s('AT-124-H2O', { lo: 0, hi: 30, ...ft }, 1);
+    s('AT-124-O2', { lo: 0, hi: 25, ...ft }, 20.9);
+    s('AT-124-CO', { lo: 0, hi: 500, ...ft }, 0);
+    s('AT-124-NO', { lo: 0, hi: 500, ...ft }, 0);
+    s('AT-124-NO2', { lo: 0, hi: 200, ...ft }, 0);
+    s('AT-124-SO2', { lo: 0, hi: 500, ...ft }, 0);
+    s('AT-124-HCL', { lo: 0, hi: 200, ...ft }, 0);
     for (const w of this.waste) { this.meas[w.ft.tag] = w.ft; this.meas[w.pt.tag] = w.pt; if (w.lel) this.meas[w.lel.tag] = w.lel; }
     if (this.boiler) {
       s('TT-201', { lo: 0, hi: 600, tau: 15, noise: 0.0008 }, ta);
@@ -366,7 +382,7 @@ export class ThermalOxidizer implements Malfunctional {
     // sub-stappen volgens de kortste verblijftijd
     const flowGuess = Math.max(this.exitFlow, this.airFlow, 1e-4);
     const nMin = Math.min(...this.zones.map((z) => z.nTot));
-    const nSub = clamp(Math.ceil(dt / Math.max((0.25 * nMin) / flowGuess, 0.02)), 1, 40);
+    const nSub = clamp(Math.ceil(dt / Math.max((0.5 * nMin) / flowGuess, 0.02)), 1, 40);
     const hBase = dt / nSub;
     this.qWallAcc = this.zones.map(() => 0);
     let burnerDone = false;
@@ -394,7 +410,9 @@ export class ThermalOxidizer implements Malfunctional {
       }
       // deflagratie: zolang er een ontvlambaar mengsel in de kamer staat én er een ontstekingsbron/vlam is, kleine stappen
       // zodat de expansie binnen de werkelijke verbrandingstijd via de schoorsteen moet ontsnappen (drukpiek)
-      const igniting = (this.burner.mainFlame || this.burner.pilotFlame || this.zones.some((z) => z.flame)) && this.chamberLEL > 30;
+      // (alleen in een koude zone: in een hete kamer verbranden brandbare stoffen continu, zonder ophoping)
+      const igniting = (this.burner.mainFlame || this.burner.pilotFlame || this.zones.some((z) => z.flame))
+        && this.zones.some((z, i) => i < this.nChamber && z.T < 900 && z.flammability().pctLEL > 30);
       let h = Math.min(hBase, tLeft);
       if (igniting) h = Math.min(h, 0.5 / this.cfg.combustion.kMix);
       if (tLeft - h < 1e-6) h = tLeft;
@@ -403,9 +421,10 @@ export class ThermalOxidizer implements Malfunctional {
       const lit = this.burner.mainFlame || this.burner.pilotFlame;
       for (let z = 0; z < this.zones.length; z++) {
         const zone = this.zones[z];
-        const flam = z < this.nChamber && zone.flammability().flammable;
         const upstreamBurning = z === 0 ? lit : this.zones[z - 1].flame && this.zones[z - 1].qRelease > 50;
-        const flame = (z === 0 && this.burner.mainFlame) || (flam && upstreamBurning);
+        // de brandervlam reikt tot in de afgasinlaatzone: afgassen worden in de vlam/hete straal gemengd (mengbegrensd)
+        const inFlameZone = z <= this.flameZoneLast && this.burner.mainFlame;
+        const flame = inFlameZone || (upstreamBurning && z < this.nChamber && zone.flammability().flammable);
         zone.react(h, {
           P: this.P, flame, sink: this.sinkFor(z), fNOscale: this.cfg.combustion.fNOscale, fSO3: this.cfg.combustion.fSO3,
           flameNO: z === 0 ? this.burner.noRate * h : 0,
@@ -422,7 +441,7 @@ export class ThermalOxidizer implements Malfunctional {
         const inn = f.ng + f.pilot + f.pilotAir + f.air + f.waste.reduce((a, b) => a + b, 0);
         return (P * S) / RJ - N0 - h * (inn - this.exitKmol(P));
       };
-      const Pn = solveMonotone(F, this.P, 100, 2e4, 5e6, 1e-9);
+      const Pn = solveMonotone(F, this.P, 10, 2e4, 5e6, 1e-6 * N0);
       // terugstroming door de schoorsteen
       const back = this.exitKmol(Pn);
       if (back < 0) {
@@ -461,7 +480,6 @@ export class ThermalOxidizer implements Malfunctional {
         zb.add({ H2O: nw }, nw * (getSpecies('H2O').h(this.boiler.Tsat) - (this.boiler.sat.hV - this.boiler.sat.hL) * 18.015));
         addInto(this.cumIn, { H2O: nw });
       }
-      for (const z of this.zones) z.updateT();
       // 5. herverdelen naar doelinventarissen n* = P·V/(R·T); overschot van de laatste zone = uitlaat
       this.redistribute(Pn, h, Tpre);
       this.P = Pn;
@@ -472,12 +490,38 @@ export class ThermalOxidizer implements Malfunctional {
       }
     }
     this.heatReleaseKW = qRel + this.burner.firingKW;
+    this.stepVps(dt);
     for (let z = 0; z < this.nChamber; z++) this.walls[z].step(dt, this.qWallAcc[z]);
     if (this.boiler) {
       this.boiler.Q = this.qWallAcc[this.zones.length - 1];
       this.boiler.step(dt, this.zones[this.nChamber - 1].Tr);
     }
     this.updateInstruments(dt);
+  }
+
+  /** drukopbouw tussen de blokkleppen (klein volume): in via XV-101A, uit via XV-101B (naar de brander) en ventiel XV-101C */
+  private stepVps(dt: number): void {
+    const T = this.cfg.naturalGas.T;
+    const mw = this.ng.mw;
+    const V = this.cfg.vpsVolume;
+    const rho = (p: number): number => (p * mw) / (RJ * T);
+    const Pup = this.ngRegulatedP;
+    const cvB = cvSeries(this.ngXvB.cv, this.ngFcv.cv + this.ngBypass * this.cfg.naturalGas.bypassCv);
+    const net = (Pi: number): number =>
+      gasFlowCv(this.ngXvA.cv, Pup, Pi, rho(Pup), rho(Pi)) - gasFlowCv(cvB, Pi, this.P, rho(Pi), rho(this.P)) - gasFlowCv(this.ngVent.cv, Pi, P_ATM, rho(Pi), rho(P_ATM));
+    let left = dt;
+    for (let i = 0; i < 200 && left > 1e-9; i++) {
+      const h = Math.min(left, 0.05);
+      left -= h;
+      const f0 = net(this.ngPInter);
+      const Pn = this.ngPInter + (h * f0 * RJ * T) / (mw * V);
+      // stijf (klep open): niet voorbij het evenwicht schieten
+      if (Math.sign(net(Pn)) !== Math.sign(f0) && f0 !== 0) {
+        let lo = Math.min(this.ngPInter, Pn), hi = Math.max(this.ngPInter, Pn);
+        for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (net(m) > 0) lo = m; else hi = m; }
+        this.ngPInter = (lo + hi) / 2;
+      } else this.ngPInter = Math.max(Pn, 0.5 * P_ATM);
+    }
   }
 
   private sinkFor(z: number): ZoneSink | undefined {
@@ -571,6 +615,7 @@ export class ThermalOxidizer implements Malfunctional {
     const pDown = this.ngFlowK > 1e-9 ? this.ng.pMid : this.ngXvB.open && this.ngFcv.vsp > 0.02 ? this.ngRegulatedP : this.P;
     m['PT-102'].update(dt, mbarg(pDown));
     m['PT-103'].update(dt, (this.iaPressure - P_ATM) / 1e5);
+    m['PT-104'].update(dt, mbarg(this.ngPInter));
     // lucht / brander
     const rhoA = this.airLine.rhoA;
     const qA = (this.airFlow * molarMass(this.airX)) / rhoA;
@@ -606,6 +651,16 @@ export class ThermalOxidizer implements Malfunctional {
       HCL: this.mgNm3Dry(xs, 'HCl'),
       TOC: (toc * 12.011 * 1e6) / NM3_PER_KMOL,
     };
+    // AT-124: natte basis; mg/Nm³ = x·M/22,414·10⁶
+    const wet = (id: string, mwAs?: number): number => (((xs[id] ?? 0) * (mwAs ?? getSpecies(id).mw)) * 1e6) / NM3_PER_KMOL;
+    m['AT-124-CO2'].update(dt, 100 * (xs.CO2 ?? 0));
+    m['AT-124-H2O'].update(dt, 100 * (xs.H2O ?? 0));
+    m['AT-124-O2'].update(dt, 100 * (xs.O2 ?? 0));
+    m['AT-124-CO'].update(dt, wet('CO'));
+    m['AT-124-NO'].update(dt, wet('NO'));
+    m['AT-124-NO2'].update(dt, wet('NO2'));
+    m['AT-124-SO2'].update(dt, wet('SO2'));
+    m['AT-124-HCL'].update(dt, wet('HCl'));
     if (this.boiler) {
       const b = this.boiler;
       m['TT-201'].update(dt, kToC(this.exitT));
@@ -615,6 +670,9 @@ export class ThermalOxidizer implements Malfunctional {
       m['FT-202'].update(dt, b.wFw * 3.6);
     }
   }
+
+  /** transmitters direct (zonder filter/dode tijd) op de huidige toestand zetten */
+  updateInstrumentsNow(): void { this.updateInstruments(1e6); }
 
   // ── diagnose (instructeur / tests; niet zichtbaar voor de operator) ───────────────────────────────────────────────────
   get stackRaw(): Readonly<Record<string, number>> { return this.rawStack; }
@@ -648,6 +706,7 @@ export class ThermalOxidizer implements Malfunctional {
     for (const w of this.walls) w.T.fill(T);
     this.P = P_ATM;
     this.exitT = T;
+    this.ngPInter = P_ATM;
     this.boiler?.init(pSat(T), 50);
     this.updateInstruments(1e6);
   }

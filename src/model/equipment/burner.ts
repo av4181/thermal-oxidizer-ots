@@ -12,7 +12,7 @@
  *  - Vlam-NO: Zeldovich bij de adiabatische vlamtemperatuur van het brandermengsel gedurende τ_flame.
  *  - Twee UV-scanners (BE-A/B, 2oo2 in de BMS): zien de waakvlam en hoofdvlam, niet het gloeiende vuurvast.
  */
-import { type Comp, add, enthalpy, flammability, heatRelease, o2Demand, temperatureFromH, total } from '../thermo/mixture';
+import { type Comp, add, enthalpy, flammability, heatRelease, o2Demand, scale, temperatureFromH, total } from '../thermo/mixture';
 import { burnComplete } from '../combustion/calc';
 import { getSpecies } from '../thermo/species';
 import { thermalNORate } from '../combustion/kinetics';
@@ -37,6 +37,8 @@ export interface BurnerCfg {
   tAutoIgnition?: number; // K
   tauFlame?: number; // s, verblijftijd in de vlamkern voor NO
   ignitionDelay?: number; // s
+  /** kalibratie vlam-NO (superevenwicht-O, prompt-NO) */
+  noFactor?: number;
 }
 
 export interface BurnerIn {
@@ -81,7 +83,7 @@ export class Burner implements Malfunctional {
   constructor(readonly tag: string, c: BurnerCfg) {
     this.cfg = {
       pilotAirMin: 0.03, pilotAirMax: 1.3, minFire: 0.03, phiLeanCold: 0.25, phiLeanHot: 0.12, phiRich: 2.5, blowOff: 1.25,
-      tAutoIgnition: 1023, tauFlame: 0.004, ignitionDelay: 1.0, ...c,
+      tAutoIgnition: 1023, tauFlame: 0.004, ignitionDelay: 1.0, noFactor: 25, ...c,
     };
   }
 
@@ -149,7 +151,9 @@ export class Burner implements Malfunctional {
     this.tFlame = i.zoneT;
     if (this.mainFlame && fuelKW > 0) {
       const comb: Comp = {};
-      const prod: Comp = { ...i.air };
+      // diffusievlam: NO ontstaat in de vlamfront bij lokaal φ ≈ 0,9 (niet bij de globale luchtovermaat)
+      const localAir = scale(i.air, Math.min(1, this.phi / 0.9));
+      const prod: Comp = { ...localAir };
       for (const k in i.fuel) {
         if (getSpecies(k).combustible) comb[k] = i.fuel[k];
         else prod[k] = (prod[k] ?? 0) + i.fuel[k]; // inerten en O2 uit de afgassen
@@ -160,13 +164,14 @@ export class Burner implements Malfunctional {
       for (const k in products) prod[k] = (prod[k] ?? 0) + products[k] * burnFrac;
       for (const k in comb) prod[k] = (prod[k] ?? 0) + comb[k] * (1 - burnFrac);
       prod.O2 = Math.max(0, (prod.O2 ?? 0) - o2 * burnFrac);
-      const hIn = enthalpy(mix, i.mixT);
-      // straling uit de vlamkern: 20 % van de warmte (Tflame ≈ 0,85…0,9 × Tad)
-      const Tad = temperatureFromH(prod, hIn - 0.2 * fuelKW * burnFrac, 2000);
+      const hIn = enthalpy(add(i.fuel, localAir), i.mixT);
+      // straling uit de vlamkern: 10 % van de warmte
+      const Tad = temperatureFromH(prod, hIn - 0.1 * fuelKW * burnFrac, 2000);
       this.tFlame = Tad;
       const nt = total(prod);
       const Vdot = (nt * R * 1000 * Tad) / i.P; // m³/s
-      this.noRate = thermalNORate(Tad, i.P, (prod.O2 ?? 0) / nt, (prod.N2 ?? 0) / nt) * Vdot * c.tauFlame;
+      // superevenwicht-O in de vlamfront (factor ~10 t.o.v. [O]eq) en prompt-NO: kalibratiefactor noFactor
+      this.noRate = thermalNORate(Tad, i.P, (prod.O2 ?? 0) / nt, (prod.N2 ?? 0) / nt) * Vdot * c.tauFlame * c.noFactor;
     }
 
     // UV-scanners (elk met eigen ruis en kijkhoek)

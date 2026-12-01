@@ -6,12 +6,64 @@ De verbrandingsberekening bouwt verder op [Combus](https://github.com/av4181/Com
 
 ```
 npm install
-npm test           # vitest (thermodynamica, kinetiek, reactor, integrale installatietesten)
-npm run demo       # koude opstart → afgassen in dienst, zonder DCS (eenvoudige PI-"operator"), tekstuitvoer
-npm run dev        # tijdelijke modeltestbank in de browser (de DeltaV Live HMI volgt)
+npm test                                    # vitest: thermodynamica, kinetiek, reactor, installatie, BMS en scenario's
+npm run dev                                 # tijdelijke testbank in de browser (BMS, regelingen, analyser, scenario's)
+npm run scenario -- S3-WASTE-UPSET          # scenario headless, zonder ingrepen
+npm run scenario -- S3-WASTE-UPSET --auto   # idem met de modeloperator (tools/autopilot.ts)
+npm run demo                                # procesmodel zonder DCS (eenvoudige PI-"operator")
 ```
 
-**Status v0.1:** laag 1 (procesmodel) is klaar. DCS, scenario's en HMI volgen (zie `src/dcs`, `src/scenarios`, `src/ui`).
+**Status v0.3:** procesmodel (laag 1), DCS met brandersturing SEQ-101 (laag 2) en drie scenario's (laag 3) zijn klaar.
+De DeltaV Live-displays (src/ui) volgen; tot dan is er een eenvoudige testbank. Alle eenheden metrisch (°C, mbarg/barg, Nm³/h, mg/Nm³).
+
+## DCS (src/dcs, src/scenarios/toWorld.ts)
+
+De DeltaV-blokken (AI, PID met modi MAN/AUTO/CAS/LO, discrete devices met permissives/interlocks, alarmen, journaal,
+historian) zijn overgenomen uit de HDPE-OTS, zodat de faceplates en displays later rechtstreeks hergebruikt kunnen worden.
+
+| Lus | Functie |
+|---|---|
+| TIC-120 | kamertemperatuur (HS-120: gemiddelde van de goede TT-120A/B), split range: 50–100 % → FIC-101 aardgas, 0–50 % → koellucht |
+| FIC-101 | aardgasdebiet → FV-101; door SEQ-101 gevolgd (LO) tijdens ontsteking (laagvuurstand) en stop |
+| AIC-123 | O2 → extra lucht (enkel in RUN) |
+| FY-110 / FIC-110 | lucht-SP = aardgas × 9,7 × 1,2 + max(koellucht TIC, AIC) → VFD B-101; door SEQ-101 geforceerd (spoelen, laagvuur, koelen) |
+| AT-124 / AY-124 | rookgasanalyse heet-nat: CO2, H2O, O2 (vol-%), CO, NO, NO2, SO2, HCl (mg/Nm³); berekend droog op 11 % O2 (NOx als NO2) |
+
+### SEQ-101 brandersturing (één sequentie, BMS geïntegreerd) – `src/dcs/burnerSequence.ts`
+
+Gebaseerd op EN 746-2, de BMS-narrative PK-2002 (safe-start, spoelen, valve proving A–E, TFI's, onderbroken waakvlam) en de
+Bertrams-AWL (opwarmfasen 500/700 °C, afgasvrijgave "op temperatuur").
+
+| Stap | Omschrijving | Overgang |
+|---|---|---|
+| 000 | MFT – reset vereist | RESET (geen trip-oorzaak meer actief) |
+| 001 | MFT – naspoelen | 5 volumewisselingen |
+| 010 | gereed (safe-start check) | START + startvoorwaarden |
+| 020 | blower start | B-101 loopt, lucht > FSLL |
+| 030 | spoelpositie lucht (4500 Nm³/h) | ≥ 90 % spoeldebiet (max 4 min) |
+| 040 | voorspoelen ≥ 5 volumewisselingen + valve proving XV-101A/B (PT-104) | beide klaar |
+| 050 | laagvuurpositie (lucht 1000 Nm³/h, FV-101 60 %, ZSL) | bevestigd (max 2 min) |
+| 060 / 065 | waakvlam-TFI 10 s / stabilisatie 3 s (HEI uit) | vlam op BE-111A of B |
+| 070 / 075 | hoofdvlam-TFI 10 s / stabilisatie 3 s, waakvlam dicht | vlam |
+| 080 / 085 / 090 | opwarmen naar 500 / 700 / 850 °C (180 °C/h, TIC in CAS, geen koellucht) | temperatuur bereikt |
+| 095 | RUN: op temperatuur, afgassen vrijgegeven als TT-121 ≥ 600 °C | STOP |
+| 100–150 | stop: afgassen dicht, afbouwen laagvuur, hoofdgas dicht, naspoelen, afkoelen < 250 °C, blower stop | → 010 |
+
+Trips (MFT): noodstop HS-100, instrumentlucht, blower gestopt, lucht FSLL, PT-101 LL, PT-102 HH, vlamverlies 2oo2
+(FFRT 3 s; één scanner = discrepantie-alarm), TT-120A/B HH 2oo2, TT-121 HH, valve proving, geen waakvlam/hoofdvlam na TFI,
+spoeldebiet niet bereikt/verloren, vlam gezien zonder brandstof. Effect: blok- en waakvlamkleppen dicht, ventielen open,
+HEI uit, FV-101 dicht, afgaskleppen dicht, naspoelen als de blower draait; first-out en journaal.
+
+## Scenario's (src/scenarios/library.ts)
+
+| Scenario | Begin | Inhoud |
+|---|---|---|
+| S1 · Koude opstart | koud, MFT vergrendeld | reset, start SEQ-101, spoelen/VPS/ontsteking volgen, opwarmen, afgassen in de juiste volgorde in dienst |
+| S2 · Normale shutdown | warm | afgassen uit dienst, STOP, naspoelen, afkoelen, blower stop (strafpunt: STOP met afgas in dienst) |
+| S3 · Verstoring afgastoevoer | warm | koolwaterstofpiek R-701 (TIC verzadigt, koellucht destabiliseert de vlam) → XV-131 dicht en later weer open; ventilator Organoleptic tower valt uit → XV-130 dicht |
+
+Elk scenario heeft een briefing, een instructeursnotitie, een tijdlijn, verwachte acties met tijdvenster en strafpunten,
+en een nabespreking (zelfde scenario-engine als de HDPE-OTS).
 
 ## Installatie: TO-101 volgens Zeeco P&ID 17091-C0101/C0102 (`src/model/toConfig.ts`)
 

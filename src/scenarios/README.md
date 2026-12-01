@@ -1,11 +1,6 @@
-# Laag 3 – Scenario's en instructeur
+# Laag 3 – Scenario's
 
-Volgt zodra de operatortrainingsscenario's vastliggen. Het procesmodel ondersteunt nu al o.a.:
-
-- koude opstart (spoelen, waakvlam, hoofdvlam, opwarmhelling van het vuurvast) en warme start (`initHot`)
-- vlamuitval (gasdruk weg, te arm/te rijk, afblazen), herontsteking door een hete kamer
-- deflagratie bij ontsteken in een niet-gespoelde kamer (`overpressure`-gebeurtenis)
-- wijzigende afgassamenstelling of -druk (`waste[i].line.x`, `.pSupply`) → %LEL, temperatuur, CO/TOC-doorslag
-- malfuncties per apparaat (`malfunctionTargets()`): kleppen (lucht weg, vast, doorlaat), fans (trip, VFD vast, lagers,
-  vervuiling), brander (ontsteker, scanner uit / vast "vlam aan", waakvlam verstopt, branderkop vervuild), vuurvast (hot spot),
-  ketel (vervuiling, pijplek, veiligheidsklep vast), elke transmitter (BAD, bevroren, drift, analyser in kalibratie).
+- `toWorld.ts`: bouwt de wereld (procesmodel + DCS + SEQ-101), koud of warm.
+- `engine.ts`: scenario-engine (tijdlijn, verwachte acties, strafpunten, nabespreking) – zelfde als de HDPE-OTS.
+- `library.ts`: S1 koude opstart, S2 normale shutdown, S3 verstoring afgastoevoer.
+- `tools/autopilot.ts`: modeloperator per scenario (tests en `npm run scenario -- <id> --auto`).

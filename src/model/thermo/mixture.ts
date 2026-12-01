@@ -91,7 +91,7 @@ export function temperatureFromH(c: Comp, H: number, Tguess = 1000): number {
     if (cp <= 0) return T;
     const dT = (H - enthalpy(c, T)) / cp;
     T = clamp(T + clamp(dT, -800, 800), 200, 4000);
-    if (Math.abs(dT) < 1e-4) break;
+    if (Math.abs(dT) < 2e-3) break;
   }
   return T;
 }

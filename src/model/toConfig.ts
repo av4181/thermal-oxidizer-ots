@@ -75,6 +75,8 @@ export interface ToConfig {
   boiler: (BoilerCfg & { gasVolume: number; dpGas: number }) | null;
   exit: { idFan: FanCfg | null; damperCv: number | null; exitK: number };
   combustion: { kMix: number; fNOscale: number; fSO3: number };
+  /** volume tussen de blokkleppen XV-101A/B (valve proving, PT-104) [m³] */
+  vpsVolume: number;
 }
 
 export const NATURAL_GAS_H: CompositionInput = {
@@ -104,12 +106,12 @@ export const DEFAULT_TO: ToConfig = {
     {
       tag: '130', name: 'Organoleptic tower vent', pSupply: mbargToPa(30), T: cToK(45), xvCv: 4000, xvFailPos: 1,
       nozzleDp: 3000, designNm3h: 3000, entry: { zone: 1 },
-      composition: { basis: 'mol', components: { N2: 71.2, O2: 18.9, Ar: 0.85, H2O: 9.0, 'n-hexane': 0.03, isobutane: 0.02, C2H4: 0.01 } },
+      composition: { basis: 'mol', components: { N2: 71.2, O2: 18.9, Ar: 0.85, H2O: 9.0, 'n-hexane': 0.03, isobutane: 0.02, C2H4: 0.01, 'methyl mercaptan': 0.002, 'dimethyl sulfide': 0.001 } },
     },
     {
       tag: '131', name: 'R-701 dryer vent', pSupply: mbargToPa(80), T: cToK(70), xvCv: 1500, xvFailPos: 1,
       nozzleDp: 8000, designNm3h: 700, entry: { zone: 1 },
-      composition: { basis: 'mol', components: { N2: 97.2, 'n-hexane': 1.2, isobutane: 0.8, C2H4: 0.3, H2O: 0.5 } },
+      composition: { basis: 'mol', components: { N2: 97.2, 'n-hexane': 1.2, isobutane: 0.8, C2H4: 0.3, H2O: 0.5, C2H5Cl: 0.01 } },
     },
   ],
   sections: [
@@ -123,4 +125,5 @@ export const DEFAULT_TO: ToConfig = {
   boiler: null,
   exit: { idFan: null, damperCv: null, exitK: 1.5 },
   combustion: { kMix: 40, fNOscale: 1, fSO3: 0.02 },
+  vpsVolume: 0.004,
 };

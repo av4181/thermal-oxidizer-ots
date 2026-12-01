@@ -13,7 +13,7 @@
  */
 import { getSpecies } from '../thermo/species';
 import { type Comp, addInto, enthalpy, flammability, heatCapacity, temperatureFromH, total } from '../thermo/mixture';
-import { deaconShift, fuelNConversion, kCO, kDestruction, thermalNORate } from '../combustion/kinetics';
+import { deaconShift, fuelNConversion, kCO, kDestruction, kpNO2, thermalNORate } from '../combustion/kinetics';
 import { R } from '../units';
 
 /** productslate per mol verbrande component bij C→CO, N→N2, S→SO2 */
@@ -179,6 +179,14 @@ export class GasZone {
     if (o.deacon !== false && T > 973 && ((n.HCl ?? 0) > 1e-12 || (n.Cl2 ?? 0) > 1e-12) && (n.O2 ?? 0) > 1e-12 && (n.H2O ?? 0) > 1e-12) {
       const xi = deaconShift({ HCl: n.HCl ?? 1e-30, O2: n.O2, Cl2: n.Cl2 ?? 1e-30, H2O: n.H2O, total: this.nTot }, T, o.P / 101325);
       n.HCl = (n.HCl ?? 0) - 2 * xi; n.Cl2 = (n.Cl2 ?? 0) + xi; n.H2O += xi; n.O2 -= 0.5 * xi;
+    }
+    // NO/NO2: snel evenwicht NO + ½O2 ⇌ NO2 boven ~630 °C, daaronder bevroren (bepaalt NO2/NOx aan de schoorsteen)
+    const nox = (n.NO ?? 0) + (n.NO2 ?? 0);
+    if (nox > 1e-15 && T > 900 && (n.O2 ?? 0) > 0) {
+      const r = kpNO2(T) * Math.sqrt(((n.O2 ?? 0) / this.nTot) * (o.P / 101325));
+      const no2 = (nox * r) / (1 + r);
+      const d = no2 - (n.NO2 ?? 0);
+      n.NO2 = no2; n.NO = nox - no2; n.O2 -= 0.5 * d;
     }
     for (const k in n) if (n[k] < 0) n[k] = 0;
     this.qRelease = lhv / h;

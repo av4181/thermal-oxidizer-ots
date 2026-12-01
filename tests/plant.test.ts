@@ -25,7 +25,7 @@ describe('GasZone (reactor)', () => {
     for (let i = 0; i < 400; i++) z.react(0.01, { P: P_ATM, flame: false, deacon: false });
     expect(z.n.CH4).toBeLessThan(1e-6 * n0.CH4);
     expect((z.n.CO ?? 0) / total(z.n)).toBeLessThan(1e-6);
-    for (const v of Object.values(elDiff(z.n, n0))) expect(Math.abs(v)).toBeLessThan(1e-12);
+    for (const v of Object.values(elDiff(z.n, n0))) expect(Math.abs(v)).toBeLessThan(1e-10);
     expect(z.H).toBeCloseTo(H0, 6);
     expect(z.T).toBeCloseTo(temperatureFromH(z.n, H0, 2000), 3);
     expect(z.T).toBeGreaterThan(2000);

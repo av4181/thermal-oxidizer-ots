@@ -321,6 +321,8 @@ function fromFormula(key: string, formula: string, name?: string): Species {
  * Gooit een fout bij een onleesbare invoer.
  */
 export function getSpecies(key: string): Species {
+  const fast = REGISTRY.get(key);
+  if (fast) return fast;
   const k = key.trim();
   const direct = REGISTRY.get(k) ?? REGISTRY.get(ALIAS.get(k) ?? '') ?? REGISTRY.get(ALIAS_LC.get(k.toLowerCase()) ?? '');
   if (direct) return direct;

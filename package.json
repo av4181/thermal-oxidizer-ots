@@ -1,6 +1,6 @@
 {
   "name": "thermal-oxidizer-ots",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Operator Training Simulator thermische naverbrander (thermal oxidizer) – DeltaV Live look-and-feel (HTML + TypeScript)",
@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "demo": "tsx tools/demo.ts"
+    "demo": "tsx tools/demo.ts",
+    "scenario": "tsx tools/scenario.ts"
   },
   "devDependencies": {
     "tsx": "^4.20.0",

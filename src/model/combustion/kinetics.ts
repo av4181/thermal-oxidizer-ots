@@ -69,6 +69,11 @@ export function kpO(T: number): number {
   return Math.exp(-dGRT({ O: 1, O2: -0.5 }, T));
 }
 
+/** Kp (atm^−½) van NO + ½O2 ⇌ NO2 */
+export function kpNO2(T: number): number {
+  return Math.exp(-dGRT({ NO2: 1, NO: -1, O2: -0.5 }, T));
+}
+
 /** evenwichtsconstante Kp (atm-basis) van 4HCl + O2 ⇌ 2Cl2 + 2H2O */
 export function kpDeacon(T: number): number {
   return Math.exp(-dGRT({ Cl2: 2, H2O: 2, HCl: -4, O2: -1 }, T));
