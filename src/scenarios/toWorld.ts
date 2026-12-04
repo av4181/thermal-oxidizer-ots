@@ -18,10 +18,13 @@ import { AnalogInput } from '../dcs/ai';
 import { Pid } from '../dcs/pid';
 import { DiscreteDevice, type DiscreteCfg } from '../dcs/discrete';
 import type { LimitSpec } from '../dcs/limits';
+import type { AlarmDef } from '../dcs/types';
 import { BurnerSequence, DEFAULT_SEQ_CFG, type BurnerIo, type BurnerSeqCfg } from '../dcs/burnerSequence';
 import { ThermalOxidizer, type GasValve } from '../model';
 import { DEFAULT_TO, type ToConfig } from '../model/toConfig';
 
+/** TSLL: kamertemperatuur laag-laag → afgassen dicht: 100 °C onder het bedrijfssetpoint (850 → 750 °C) */
+export const TSLL_MARGIN = 100;
 export const AFR = 9.7; // Nm³ lucht / Nm³ aardgas (stoichiometrisch, H-gas)
 export const AIR_MARGIN = 0.2;
 export const NG_MAX = 200; // Nm³/h bij TIC 100 %
@@ -59,6 +62,7 @@ const IGN_CFG: DiscreteCfg = {
 };
 
 export function buildWorld(state: 'cold' | 'hot' = 'cold', cfg: ToConfig = DEFAULT_TO, seqCfg: Partial<BurnerSeqCfg> = {}): ToWorld {
+  const TSLL = (seqCfg.heat?.sp ?? DEFAULT_SEQ_CFG.heat.sp) - TSLL_MARGIN;
   const plant = new Plant('TO-101 Thermal Oxidizer', 7, 'TO_AREA', 'CTLR-TO1');
   plant.addNode({ name: 'CTLR-TO1', type: 'Controller', primaryOk: true, secondaryOk: true });
   const ctx = plant.ctx;
@@ -131,13 +135,13 @@ export function buildWorld(state: 'cold' | 'hot' = 'cold', cfg: ToConfig = DEFAU
     if (!g.length) return { pv: ttA.pv, status: 'BAD' };
     return { pv: g.reduce((s, a) => s + a.pv, 0) / g.length, status: 'GOOD' };
   };
-  ai('TY-120', 'Chamber temperature selected (HS-120)', U.TO, 'degC', 0, 1400, [{ param: 'LO_ALM', limit: 800, priority: 'WARNING' }], () => hs120().pv, 0)
+  ai('TY-120', 'Chamber temperature selected (HS-120)', U.TO, 'degC', 0, 1400, [{ param: 'LO_ALM', limit: TSLL + 50, priority: 'WARNING' }, { param: 'LO_LO_ALM', limit: TSLL, priority: 'CRITICAL' }], () => hs120().pv, 0)
     .limits.gate = () => seq.atTemperature;
 
   // ── sequentie / BMS ──────────────────────────────────────────────────────────────────────────────────────────────────
   const io: BurnerIo = {
     flameA: 0, flameB: 0, airFlow: 0, blowerRunning: false, pFuelUp: 0, pFuelDown: 0, pVps: 0, pIa: 6, tChamber: 25, tChamberHH: false,
-    tStack: 25, fvLowFire: false, fuelValvesClosed: true, ventsOpen: true, wasteClosed: true, eStop: false,
+    tStack: 25, fvLowFire: false, fuelValvesClosed: true, ventsOpen: true, wasteClosed: true, eStop: false, loopNotCas: null,
     out: { blower: false, xv101a: false, xv101b: false, xv101c: true, xv102a: false, xv102b: false, xv102c: true, igniter: false, airForce: 0, fvForce: 0, ticSp: null, wasteRelease: false, wasteClose: true },
   };
   const totalVolume = to.zones.reduce((s, z) => s + z.V, 0);
@@ -165,6 +169,7 @@ export function buildWorld(state: 'cold' | 'hot' = 'cold', cfg: ToConfig = DEFAU
     d.conditions.push(
       { id: 'PERM', text: 'Waste entry permissive (TO-101 at temperature, TT-121)', blocking: () => d.sp === 0 && !io.out.wasteRelease, bypassed: false },
       { id: 'BMS', text: 'BMS: burner not in run / TRIP', blocking: () => io.out.wasteClose || seq.tripped, bypassed: false },
+      { id: 'TSLL', text: `Chamber temperature low-low (TY-120 < ${TSLL} °C): destruction not guaranteed`, blocking: () => tsll.active, bypassed: false },
     );
     return { d, w };
   });
@@ -193,6 +198,14 @@ export function buildWorld(state: 'cold' | 'hot' = 'cold', cfg: ToConfig = DEFAU
     }
   }
   plant.addModule(seq);
+  let ticRemote = false;
+  const tsll = { timer: 0, active: false };
+  const modeDefs = new Map<string, AlarmDef>();
+  const modeDef = (l: Pid): AlarmDef => {
+    let d = modeDefs.get(l.tag);
+    if (!d) { d = { module: l.tag, param: 'MODE', description: l.description, unit: l.unit, area: ctx.area, node: ctx.node, type: 'PROCESS', priority: 'WARNING' }; modeDefs.set(l.tag, d); }
+    return d;
+  };
   plant.units.push(
     { tag: U.TO, description: 'Thermal oxidizer TO-101', area: 'TO_AREA', modules: ['TT-120A', 'TT-120B', 'TY-120', 'TT-121', 'TT-122', 'AT-123', 'BE-111A', 'BE-111B', 'TIC-120', 'AIC-123', 'SEQ-101', 'XMR-111'] },
     { tag: U.FUEL, description: 'Fuel gas skid', area: 'TO_AREA', modules: ['FT-101', 'PT-101', 'PT-102', 'PT-103', 'PT-104', 'FIC-101', 'XV-101A', 'XV-101B', 'XV-101C', 'XV-102A', 'XV-102B', 'XV-102C'] },
@@ -225,9 +238,21 @@ export function buildWorld(state: 'cold' | 'hot' = 'cold', cfg: ToConfig = DEFAU
     hei.casCommand(io.out.igniter ? 1 : 0);
     if (seq.step >= 20 && seq.step <= 150 || seq.step === 1) blower.casCommand(io.out.blower ? 1 : 0);
     else if (blower.target === 'CAS') { blower.setMode('AUTO'); blower.sp = blower.casSp; }
-    // TIC naar CAS tijdens opwarmen (SP uit de sequentie), daarna AUTO
-    if (io.out.ticSp !== null && tic.target !== 'CAS') tic.setMode('CAS');
+    // TIC naar CAS bij het begin van het opwarmen (SP uit de sequentie), daarna AUTO. Schakelt de operator tijdens het
+    // opwarmen een kring uit CAS, dan wordt die NIET teruggedwongen: SEQ-101 gaat in HOLD tot de kring terug in CAS staat.
+    if (io.out.ticSp !== null && !ticRemote) tic.setMode('CAS');
+    ticRemote = io.out.ticSp !== null;
     if (io.out.ticSp === null && tic.target === 'CAS') { tic.setMode('AUTO'); }
+    io.loopNotCas = seq.step >= 80 && seq.step <= 90 ? ([tic, fic101, fic110].find((l) => l.target !== 'CAS')?.tag ?? null) : null;
+    // TSLL: kamer te koud voor een gegarandeerde destructie → afgassen dicht (10 s vertraging, vrijgave opnieuw vanaf 800 °C)
+    tsll.timer = hs120().pv < TSLL && seq.step === 95 ? tsll.timer + dt : 0;
+    if (tsll.timer > 10) tsll.active = true;
+    if (hs120().pv >= TSLL + 20 || seq.step !== 95) tsll.active = false;
+    // modusbewaking: een regelkring buiten zijn normale modus terwijl de brander vuurt
+    for (const [l, normal] of [[tic, seq.step < 95 ? 'CAS' : 'AUTO'], [fic101, 'CAS'], [fic110, 'CAS'], [aic, 'AUTO']] as const) {
+      const firing = seq.step >= 80 && seq.step <= 95 && !seq.tripped && (l !== aic || seq.step === 95);
+      plant.alarms.set(modeDef(l), firing && l.target !== normal, `${l.tag} in ${l.target} (normaal ${normal})`, null);
+    }
     // opwarmen: geen koellucht via de split range (TIC-uitgang ≥ 50 %), anders blaast de koude vlam uit
     tic.outLo = seq.step >= 80 && seq.step < 95 ? 50 : 0;
     // DCS → model

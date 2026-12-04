@@ -25,6 +25,8 @@ export function seqGem(app: App, x: number, y: number, w = 260): Gem {
       el.classList.toggle('mft', seq.tripped);
       el.classList.toggle('run', !seq.tripped && seq.step === 95);
       el.classList.toggle('busy', !seq.tripped && seq.step > 10 && seq.step !== 95);
+      el.classList.toggle('hold', !!seq.hold);
+      if (seq.hold) fo.textContent = `HOLD: ${seq.hold}`;
     },
   };
 }

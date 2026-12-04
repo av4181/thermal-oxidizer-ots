@@ -43,6 +43,8 @@ export interface BurnerIo {
   ventsOpen: boolean; // ZSO XV-101C, XV-102C
   wasteClosed: boolean; // ZSC XV-130/131
   eStop: boolean;
+  /** eerste regelkring die tijdens het opwarmen niet in CAS staat (TIC-120, FIC-101, FIC-110) of null */
+  loopNotCas: string | null;
   // uitgangen (worden door toWorld naar de kleppen/regelaars geschreven)
   out: {
     blower: boolean;
@@ -111,6 +113,9 @@ export class BurnerSequence implements SimModule {
   private tripDef: AlarmDef;
   private flameDiscDef: AlarmDef;
   private vpsDef: AlarmDef;
+  private holdDef: AlarmDef;
+  /** reden waarom de sequentie wacht (HOLD) of null */
+  hold: string | null = null;
 
   constructor(
     private ctx: SimContext,
@@ -124,6 +129,7 @@ export class BurnerSequence implements SimModule {
     this.tripDef = { ...base, param: 'TRIP', type: 'PROCESS', priority: 'CRITICAL' };
     this.flameDiscDef = { ...base, param: 'FLAME_DISC', type: 'DEVICE', priority: 'WARNING' };
     this.vpsDef = { ...base, param: 'VPS_FAIL', type: 'PROCESS', priority: 'WARNING' };
+    this.holdDef = { ...base, param: 'HOLD', type: 'PROCESS', priority: 'WARNING' };
     const gasInUse = (s: BurnerSequence): boolean => s.step >= 60 && s.step < 130;
     const flameExpected = (s: BurnerSequence): boolean => (s.step >= 65 && s.step < 120);
     this.causes = [
@@ -314,6 +320,10 @@ export class BurnerSequence implements SimModule {
       case 80: case 85: case 90: { // opwarmen in drie fasen (Bertrams FC651: 500 / 700 °C)
         o.fvForce = null; o.airForce = null;
         const target = this.step === 80 ? c.heat.t1 : this.step === 85 ? c.heat.t2 : c.heat.sp;
+        o.ticSp = this.ticRampSp;
+        // HOLD: het opwarmprogramma werkt alleen met de regelkringen in cascade; anders bevriest de helling
+        if (io.loopNotCas) { this.hold = `${io.loopNotCas} niet in CAS – opwarmen staat stil`; break; }
+        this.hold = null;
         this.ticRampSp = Math.min(target, Math.max(this.ticRampSp, io.tChamber - 50) + (c.heat.rate / 3600) * dt);
         o.ticSp = this.ticRampSp;
         if (io.tChamber >= target - 10 && this.ticRampSp >= target) this.goto(this.step === 80 ? 85 : this.step === 85 ? 90 : 95);
@@ -353,6 +363,8 @@ export class BurnerSequence implements SimModule {
         break;
     }
     this.ctx.alarms.set(this.tripDef, this.tripped, `TRIP: ${this.firstOut ?? ''}`, null);
+    if (this.step < 80 || this.step > 90 || this.tripped) this.hold = null;
+    this.ctx.alarms.set(this.holdDef, this.hold !== null, `HOLD: ${this.hold ?? ''}`, null);
     this.ctx.alarms.set(this.vpsDef, this.vpsResult === 'FAILED', `Valve proving mislukt: ${this.vpsPhase}`, null);
   }
 

@@ -12,6 +12,7 @@ export function readTag(app: App, tag: string): string {
   if (m.kind === 'PID') { const p = app.plant.pid(tag); const d = Math.abs(p.pv) < 10 ? 2 : Math.abs(p.pv) < 100 ? 1 : 0; return `PV ${p.pv.toFixed(d)} · SP ${p.sp.toFixed(d)} ${p.eu} · ${p.actual}`; }
   if (m.kind === 'DC') return app.plant.dc(tag).deviceState;
   if (m.kind === 'EM') return app.plant.em(tag).state;
+  if (m.kind === 'SEQ') { const q = app.cat.seq; return `${String(q.step).padStart(3, '0')} ${q.stepName}${q.hold ? ' – HOLD' : ''}`; }
   return '–';
 }
 
@@ -94,9 +95,9 @@ export function buildGuide(app: App): { left: HTMLElement; right: HTMLElement; r
       return h('div', { class: 'gd-watch', title: app.plant.mod(tag)?.description ?? tag, onclick: () => app.openFaceplate(tag) }, h('span', { class: 'gd-tag' }, tag), v);
     });
     right.replaceChildren(
-      h('div', { class: 'gd-head' }, h('span', { class: 'gd-phase' }, 'OPSTARTVOLGORDE'), progEl),
+      h('div', { class: 'gd-head' }, h('span', { class: 'gd-phase' }, g.title ?? 'VOLGORDE'), progEl),
       h('div', { class: 'gd-intro' }, g.intro),
-      h('details', { class: 'gd-det', open: true }, h('summary', null, 'Opstartblad (streefwaarden)'),
+      h('details', { class: 'gd-det', open: true }, h('summary', null, 'Streefwaarden'),
         h('table', { class: 'gd-sheet' }, ...g.sheet.map((r) => h('tr', null, h('td', null, r.label), h('td', null, r.value))))),
       h('details', { class: 'gd-det', open: true }, h('summary', null, 'Kernwaarden (live)'), ...keyRows),
       h('div', { class: 'gd-list' }, ...list),

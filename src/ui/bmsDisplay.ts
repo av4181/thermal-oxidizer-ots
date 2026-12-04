@@ -25,7 +25,7 @@ const STEP_INFO: Record<number, string> = {
   65: 'Waakvlam stabiel (ontsteker uit), vlambewaking actief.',
   70: 'Hoofdvlam: XV-101A/B open, ventiel XV-101C dicht. TFI hoofdvlam.',
   75: 'Hoofdvlam stabiel, waakvlam uit.',
-  80: 'Opwarmen tot 500 °C met 180 °C/h (TIC-120 in CAS, SP-helling uit de sequentie).',
+  80: 'Opwarmen tot 500 °C met 180 °C/h (TIC-120 in CAS, SP-helling uit de sequentie). Staat TIC-120, FIC-101 of FIC-110 niet in CAS, dan gaat de sequentie in HOLD: de helling bevriest tot de kring terug in CAS staat.',
   85: 'Opwarmen tot 700 °C.',
   90: 'Opwarmen tot het setpoint (850 °C).',
   95: 'Op temperatuur: TIC-120 in AUTO, AIC-123 vrijgegeven, afgassen vrijgegeven zodra TT-121 ≥ 600 °C.',
@@ -180,14 +180,15 @@ export const bmsDisplay: DisplayDef = {
         for (const [n, b] of boxes) {
           const done = chainOf(n) === ch && ch.indexOf(n) < ch.indexOf(cur);
           const act = n === cur;
-          b.g.setAttribute('class', 'sb' + (act ? (seq.tripped ? ' mft' : ' act') : done ? ' done' : ''));
+          b.g.setAttribute('class', 'sb' + (act ? (seq.tripped ? ' mft' : seq.hold ? ' hold' : ' act') : done ? ' done' : ''));
           b.t.textContent = act ? fmtT(seq.stepTime) : '';
         }
         stepTxt.textContent = `${String(cur).padStart(3, '0')}  ${seq.stepName}`;
-        stepTxt.className = 'bms-step' + (seq.tripped ? ' mft' : cur === 95 ? ' run' : '');
+        stepTxt.className = 'bms-step' + (seq.tripped ? ' mft' : seq.hold ? ' hold' : cur === 95 ? ' run' : '');
+        if (seq.hold) stepTxt.textContent += '  – HOLD';
         stTxt.textContent = `Step time ${fmtT(seq.stepTime)} · flame ${w.to.burner.mainFlame ? 'MAIN' : w.to.burner.pilotFlame ? 'PILOT' : 'OFF'} · waste ${io.out.wasteRelease ? 'released' : 'blocked'}`;
         heatTxt.textContent = cur >= 80 && cur <= 95 ? `Heat-up: TIC-120 SP ${fmt(p.pid('TIC-120').sp, 0)} °C · TY-120 ${fmt(p.ai('TY-120').pv, 0)} °C (${seq.cfg.heat.rate} °C/h)` : '';
-        rejTxt.textContent = seq.lastReject ? `Rejected: ${seq.lastReject}` : '';
+        rejTxt.textContent = seq.hold ? `HOLD: ${seq.hold}. Zet de kring terug in CAS.` : seq.lastReject ? `Rejected: ${seq.lastReject}` : '';
         estop.classList.toggle('on', w.esd.hs100);
         // purge
         const pp = 100 * seq.purgeProgress;

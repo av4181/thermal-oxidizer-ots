@@ -29,6 +29,40 @@ describe('SEQ-101 brandersturing / BMS', () => {
     expect(w.to.pilotXv.closed && w.to.pilotXvB.closed && w.to.pilotVent.open).toBe(true);
   }, 120000);
 
+  it('opwarmen: TIC-120 uit CAS → SEQ-101 HOLD (helling bevroren), terug in CAS → verder', () => {
+    const w = buildWorld('cold', DEFAULT_TO, { heat: { t1: 500, t2: 700, sp: 850, rate: 180 } });
+    run(w, 10);
+    w.seq.start();
+    let n = 0;
+    while (w.seq.step !== 80 && n++ < 4000) run(w, 1);
+    run(w, 60);
+    const tic = w.plant.pid('TIC-120');
+    expect(tic.target).toBe('CAS');
+    expect(tic.setMode('AUTO').ok).toBe(true);
+    run(w, 5);
+    const frozen = w.seq.ticRampSp;
+    run(w, 300);
+    expect(tic.target).toBe('AUTO'); // niet teruggedwongen
+    expect(w.seq.hold).toMatch(/TIC-120/);
+    expect(w.seq.ticRampSp).toBe(frozen);
+    expect(w.plant.alarms.alarms.get('SEQ-101/HOLD')?.active).toBe(true);
+    expect(w.plant.alarms.alarms.get('TIC-120/MODE')?.active).toBe(true);
+    expect(tic.setMode('CAS').ok).toBe(true);
+    run(w, 60);
+    expect(w.seq.hold).toBeNull();
+    expect(w.seq.ticRampSp).toBeGreaterThan(frozen);
+  }, 120000);
+
+  it('FIC-110 in MAN 100 % → kamer te koud → TSLL sluit de afgassen, MODE-alarm', () => {
+    const w = buildWorld('hot');
+    const f = w.plant.pid('FIC-110');
+    f.setMode('MAN'); f.out = 100;
+    run(w, 600);
+    expect(w.plant.alarms.alarms.get('FIC-110/MODE')?.active).toBe(true);
+    expect(w.to.waste.every((x) => x.xv.closed)).toBe(true);
+    expect(w.seq.tripped).toBe(false);
+  }, 120000);
+
   it('lekkende blokklep XV-101A → valve proving mislukt → TRIP met first-out', () => {
     const w = buildWorld('cold', DEFAULT_TO, FAST);
     w.to.ngXvA.setMalfunction('leak', 0.002);

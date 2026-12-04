@@ -62,6 +62,10 @@ export interface GuideStep {
 }
 export interface GuidePhase { id: string; title: string; why: string }
 export interface GuideDef {
+  /** kop van de volgordelijst rechts (standaard 'VOLGORDE') */
+  title?: string;
+  /** false: acties mogen in willekeurige volgorde gebeuren (verstoringsscenario's); standaard strikt */
+  strict?: boolean;
   intro: string;
   phases: GuidePhase[];
   /** opstartblad: streefwaarden voor deze opstart */
@@ -161,7 +165,7 @@ export class ScenarioEngine {
     this.def.actions.forEach((a, i) => {
       const r = this.results[i];
       if (r.doneAt !== null || this.elapsed < a.from) return;
-      if (this.def.guide && i > 0 && this.results[i - 1].doneAt === null) return; // opstartgids: strikt in volgorde
+      if (this.def.guide && this.def.guide.strict !== false && i > 0 && this.results[i - 1].doneAt === null) return; // opstartgids: strikt in volgorde
       if (a.check(this.t, this)) {
         r.doneAt = this.elapsed;
         r.late = this.elapsed > a.until;

@@ -155,3 +155,6 @@ table.comp td.num { text-align: right; font-family: Consolas, monospace; }
 .wg-hdr { display: grid; grid-template-columns: 108px 1fr 74px 52px; gap: 6px; font-size: 10.5px; font-weight: 700; color: var(--ink-2); border-bottom: 1px solid #b9c2d3; }
 .wg-top { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .wg-top .wg-sum { flex: 1; margin: 0; flex-wrap: nowrap; }
+.pid-svg .sb.hold rect { fill: #f6e08a; stroke: #b08a00; stroke-width: 3; }
+.bms-step.hold { border-color: #d4a800; background: #fff6cc; color: #7a5a00; }
+.gem-seq.hold { border-color: #d4a800; background: #fff6cc; }
